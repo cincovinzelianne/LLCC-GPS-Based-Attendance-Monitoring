@@ -155,7 +155,7 @@ export function ReportsPage() {
         const userIds = [...new Set(attendanceRows.map((row) => row.user_id).filter(Boolean))];
         let profileById = {};
         if (userIds.length) {
-          const { data: profiles } = await supabase.from('profiles').select('id,full_name,student_id').in('id', userIds);
+          const { data: profiles } = await supabase.from('profiles').select('id,full_name,student_id,last_name,first_name,middle_name,year,college_department,section').in('id', userIds);
           profileById = Object.fromEntries((profiles || []).map((profile) => [profile.id, profile]));
         }
         setRows(attendanceRows.map((row) => ({ ...row, profiles: profileById[row.user_id] || null })));
@@ -168,6 +168,12 @@ export function ReportsPage() {
       venue: selected?.venues?.name || '',
       name: row.profiles?.full_name || '',
       student_id: row.profiles?.student_id || '',
+      last_name: row.profiles?.last_name || '',
+      first_name: row.profiles?.first_name || '',
+      middle_name: row.profiles?.middle_name || '',
+      year: row.profiles?.year || '',
+      college_department: row.profiles?.college_department || '',
+      section: row.profiles?.section || '',
       status: row.status,
       lat: row.lat,
       lng: row.lng,

@@ -30,7 +30,7 @@ export function AuthProvider({ children }) {
     setLoading(true);
     supabase
       .from('profiles')
-      .select('id,full_name,student_id,role')
+      .select('id,full_name,student_id,last_name,first_name,middle_name,year,college_department,section,role')
       .eq('id', session.user.id)
       .single()
       .then(({ data }) => {

@@ -33,18 +33,67 @@ export function Login() {
 }
 
 export function Signup() {
-  const [form, setForm] = useState({ fullName: '', studentId: '', email: '', password: '' });
+  const [form, setForm] = useState({
+    lastName: '',
+    firstName: '',
+    middleName: '',
+    studentId: '',
+    year: '4th Year',
+    collegeDepartment: '',
+    section: '',
+    email: '',
+    password: '',
+  });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const sectionsByDepartment = {
+    'College of Technology': [
+      'BSIT Comptech 4A',
+      'BSIT Comptech 4B',
+      'BSIT Comptech 4C',
+      'BSIT Comptech 4D',
+      'BSIT Electronics 4AE',
+    ],
+    'College of Education': [
+      'BEED 4A',
+      'BEED 4B',
+      'BSED English 4A',
+      'BSED English 4B',
+      'BSED Filipino 4A',
+      'BSED Mathematics 4A',
+      'BSED SOCIAL STUDIES 4A',
+    ],
+    'College of Hospitality & Tourism Management': [
+      'BSTM 4A',
+      'BSTM 4B',
+      'BSHM 4A',
+      'BSHM 4B',
+      'BSHM 4C',
+    ],
+  };
   async function submit(event) {
     event.preventDefault();
     setError('');
     setMessage('');
     if (!supabase) return setError('Supabase environment variables are not configured.');
+    if (!/^[^@\s]+@llcc\.edu\.ph$/i.test(form.email)) {
+      return setError('Use your official LLCC email address (@llcc.edu.ph).');
+    }
     const { error: signUpError } = await supabase.auth.signUp({
       email: form.email,
       password: form.password,
-      options: { data: { full_name: form.fullName, student_id: form.studentId } },
+      options: {
+        data: {
+          full_name: `${form.firstName} ${form.middleName ? `${form.middleName} ` : ''}${form.lastName}`.trim(),
+          last_name: form.lastName,
+          first_name: form.firstName,
+          middle_name: form.middleName,
+          student_id: form.studentId,
+          year: form.year,
+          college_department: form.collegeDepartment,
+          section: form.section,
+        },
+      },
     });
     if (signUpError) setError(signUpError.message);
     else setMessage('Account created. Check your email if confirmation is enabled, then log in.');
@@ -53,9 +102,41 @@ export function Signup() {
   return (
     <AuthCard title="Create account">
       <form onSubmit={submit} className="form-stack">
-        <label>Full name<input value={form.fullName} onChange={(e) => update('fullName', e.target.value)} required /></label>
-        <label>Student / employee ID<input value={form.studentId} onChange={(e) => update('studentId', e.target.value)} required /></label>
-        <label>Email<input type="email" value={form.email} onChange={(e) => update('email', e.target.value)} required /></label>
+        <label>Last name<input value={form.lastName} onChange={(e) => update('lastName', e.target.value)} required /></label>
+        <label>First name<input value={form.firstName} onChange={(e) => update('firstName', e.target.value)} required /></label>
+        <label>Middle name<input value={form.middleName} onChange={(e) => update('middleName', e.target.value)} /></label>
+        <label>Student ID<input value={form.studentId} onChange={(e) => update('studentId', e.target.value)} required /></label>
+        <label>Year
+          <select value={form.year} onChange={(e) => update('year', e.target.value)}>
+            <option>1st Year</option>
+            <option>2nd Year</option>
+            <option>3rd Year</option>
+            <option>4th Year</option>
+          </select>
+        </label>
+        <label>College department
+          <select
+            value={form.collegeDepartment}
+            onChange={(e) => setForm((current) => ({ ...current, collegeDepartment: e.target.value, section: '' }))}
+            required
+          >
+            <option value="">Select college department</option>
+            <option>College of Technology</option>
+            <option>College of Education</option>
+            <option>College of Hospitality &amp; Tourism Management</option>
+          </select>
+        </label>
+        {form.collegeDepartment && (
+          <label>Section
+            <select value={form.section} onChange={(e) => update('section', e.target.value)} required>
+              <option value="">Select section</option>
+              {sectionsByDepartment[form.collegeDepartment].map((section) => (
+                <option key={section}>{section}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>Official LLCC email<input type="email" value={form.email} onChange={(e) => update('email', e.target.value)} placeholder="name@llcc.edu.ph" required /></label>
         <label>Password (8+ characters)<input type="password" minLength="8" value={form.password} onChange={(e) => update('password', e.target.value)} required /></label>
         <p className="privacy">Location is collected only when you mark attendance.</p>
         {error && <p className="alert error">{error}</p>}
