@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../app/AuthContext';
+import llccLogo from '../assets/llcc.jpg';
 
 export default function Layout() {
   const { profile } = useAuth();
@@ -12,7 +13,7 @@ export default function Layout() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <NavLink className="brand" to="/">GPS Attendance</NavLink>
+        <NavLink className="brand" to="/"><img src={llccLogo} alt="" />GPS Attendance</NavLink>
         <nav>
           <NavLink to="/">Dashboard</NavLink>
           <NavLink to="/history">History</NavLink>
