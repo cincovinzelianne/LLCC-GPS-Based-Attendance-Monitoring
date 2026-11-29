@@ -123,8 +123,8 @@
 | Rule | Suggested default |
 |---|---|
 | Time window | Session `starts_at` to `ends_at` |
-| Max GPS accuracy allowed | 100 m (reject if worse) |
-| Default radius | 100 m (minimum recommended 50 m) |
+| GPS accuracy validation | Reported accuracy plus distance to venue center must fit within the venue radius |
+| Default radius | 100 m (minimum recommended 50 m; increase for larger venues) |
 | Attendance per user per session | 1 |
 | Late marking | Optional: `late_after` column to flag late |
 | Sign-up fields | Full name, student/employee ID, email |
@@ -403,8 +403,8 @@ begin
     raise exception 'OUTSIDE_TIME_WINDOW';
   end if;
 
-  if p_accuracy is not null and p_accuracy > 100 then
-    raise exception 'GPS_ACCURACY_TOO_LOW';
+  if p_accuracy is null or p_accuracy < 0 then
+    raise exception 'INVALID_GPS_ACCURACY';
   end if;
 
   select * into v from public.venues where id = s.venue_id;
@@ -412,6 +412,10 @@ begin
 
   if dist > v.radius_m then
     raise exception 'OUTSIDE_RADIUS:%', round(dist);
+  end if;
+
+  if dist + p_accuracy > v.radius_m then
+    raise exception 'GPS_ACCURACY_OUTSIDE_RADIUS';
   end if;
 
   if s.late_after is not null and now() > s.late_after then
@@ -894,7 +898,7 @@ jobs:
 |---|---|---|
 | Supabase project paused after inactivity | App down after break | Keep-alive cron; check dashboard |
 | No automatic backups | Data loss | Weekly manual export + CSV |
-| GPS inaccurate indoors | False rejections | Larger radius (100 m+), accuracy limit tuning, live accuracy display |
+| GPS inaccurate indoors | False rejections | Configure venue radius for its size; accept only when distance plus reported accuracy fits within that radius |
 | GPS spoofing | Fake attendance | Time window, audit data, anomaly queries; optional QR + GPS |
 | Sign-up email limits | Users cannot confirm | Custom SMTP; stagger onboarding |
 | Free-tier policy changes | Unexpected limits | Re-check quarterly; keep schema portable (plain Postgres) |

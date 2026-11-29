@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useGeolocation } from '../../hooks/useGeolocation';
-import { distanceMeters, MAX_GPS_ACCURACY_METERS } from '../../lib/geo';
+import { distanceMeters, isWithinAccurateRadius } from '../../lib/geo';
 import { attendanceError } from '../../lib/errors';
 
 const MapPicker = lazy(() => import('../../components/MapPicker'));
@@ -32,8 +32,8 @@ export default function AttendancePage() {
   const venue = session.venues;
   const distance = pos ? distanceMeters(pos.lat, pos.lng, venue.lat, venue.lng) : null;
   const insideRadius = distance != null && distance <= venue.radius_m;
-  const accuracyAcceptable = pos != null && pos.accuracy <= MAX_GPS_ACCURACY_METERS;
-  const canMark = insideRadius && accuracyAcceptable;
+  const locationVerified = pos != null && isWithinAccurateRadius(distance, pos.accuracy, venue.radius_m);
+  const canMark = locationVerified;
   const now = Date.now();
   const timeOk = now >= new Date(session.starts_at).getTime() && now <= new Date(session.ends_at).getTime();
 
@@ -43,11 +43,12 @@ export default function AttendancePage() {
     if (Date.now() - current.timestamp > 15000) {
       return setMessage('Your GPS reading is outdated. Refresh your location and try again.');
     }
-    if (current.accuracy > MAX_GPS_ACCURACY_METERS) {
-      return setMessage(`GPS accuracy is ${Math.round(current.accuracy)} m. Wait for a more accurate reading before marking attendance.`);
-    }
-    if (distanceMeters(current.lat, current.lng, venue.lat, venue.lng) > venue.radius_m) {
+    const currentDistance = distanceMeters(current.lat, current.lng, venue.lat, venue.lng);
+    if (currentDistance > venue.radius_m) {
       return setMessage('Your location is outside the venue radius. Move closer and refresh your GPS location.');
+    }
+    if (!isWithinAccurateRadius(currentDistance, current.accuracy, venue.radius_m)) {
+      return setMessage(`Distance plus GPS accuracy must fit within the ${venue.radius_m} m venue radius. Move closer or refresh your location.`);
     }
     setSubmitting(true);
     setMessage('');
@@ -86,20 +87,21 @@ export default function AttendancePage() {
           <h2>Location status</h2>
           {!pos ? <p className="status waiting">{geoMessage}</p> : (
             <>
-              <p className={`status ${!accuracyAcceptable ? 'warning-text' : insideRadius ? 'success-text' : 'danger-text'}`}>
-                {!accuracyAcceptable ? 'GPS accuracy too low' : insideRadius ? 'Inside allowed area' : 'Outside allowed area'}
+              <p className={`status ${locationVerified ? 'success-text' : insideRadius ? 'warning-text' : 'danger-text'}`}>
+                {locationVerified ? 'Inside allowed area' : insideRadius ? 'GPS accuracy overlaps venue boundary' : 'Outside allowed area'}
               </p>
               <dl className="metrics">
                 <div><dt>Distance</dt><dd>{Math.round(distance)} m</dd></div>
                 <div><dt>GPS accuracy</dt><dd>{Math.round(pos.accuracy)} m</dd></div>
+                <div><dt>Distance + accuracy</dt><dd>{Math.ceil(distance + pos.accuracy)} m</dd></div>
                 <div><dt>Allowed radius</dt><dd>{venue.radius_m} m</dd></div>
               </dl>
-              {!accuracyAcceptable && (
+              {insideRadius && !locationVerified && (
                 <p className="alert warning">
-                  GPS accuracy is too low to reliably confirm whether you are within the venue radius. Accuracy must be {MAX_GPS_ACCURACY_METERS} m or better. Enable precise location, move outdoors, and refresh.
+                  Your GPS uncertainty extends beyond the venue boundary. Move closer to the venue center or refresh for a more accurate location.
                 </p>
               )}
-              {accuracyAcceptable && !insideRadius && (
+              {!insideRadius && (
                 <p className="alert warning">Move within {venue.radius_m} m of the venue, then refresh your location.</p>
               )}
             </>

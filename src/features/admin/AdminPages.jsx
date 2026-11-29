@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import Papa from 'papaparse';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../app/AuthContext';
-import { MAX_GPS_ACCURACY_METERS } from '../../lib/geo';
 
 const MapPicker = lazy(() => import('../../components/MapPicker'));
 
@@ -158,7 +157,7 @@ export function VenuesPage() {
         </button>
         {form.lat != null && form.lng != null && <p className="muted">{form.lat.toFixed(6)}, {form.lng.toFixed(6)}</p>}
         {message && (
-          <p className={`alert ${locationAccuracy != null && locationAccuracy > MAX_GPS_ACCURACY_METERS ? 'warning' : ''}`}>
+          <p className={`alert ${locationAccuracy != null && locationAccuracy > Number(form.radius_m) ? 'warning' : ''}`}>
             {message}
           </p>
         )}
