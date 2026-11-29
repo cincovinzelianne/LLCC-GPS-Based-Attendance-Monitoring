@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import Papa from 'papaparse';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../app/AuthContext';
+import { MAX_GPS_ACCURACY_METERS } from '../../lib/geo';
 
 const MapPicker = lazy(() => import('../../components/MapPicker'));
 
@@ -94,6 +95,8 @@ export function VenuesPage() {
   const [venues, setVenues] = useState([]);
   const [form, setForm] = useState({ name: '', lat: null, lng: null, radius_m: 100 });
   const [message, setMessage] = useState('');
+  const [locationAccuracy, setLocationAccuracy] = useState(null);
+  const [locating, setLocating] = useState(false);
   const { user } = useAuth();
   async function load() {
     const { data } = await supabase.from('venues').select('*').order('created_at', { ascending: false });
@@ -102,10 +105,15 @@ export function VenuesPage() {
   useEffect(() => { load(); }, []);
   async function save(event) {
     event.preventDefault();
-    if (!form.lat || !form.lng) return setMessage('Click the map to choose a venue location.');
+    if (form.lat == null || form.lng == null) return setMessage('Click the map to choose a venue location.');
     const { error } = await supabase.from('venues').insert({ name: form.name, lat: form.lat, lng: form.lng, radius_m: Number(form.radius_m), created_by: user.id });
     if (error) setMessage(error.message);
-    else { setMessage('Venue created.'); setForm({ name: '', lat: null, lng: null, radius_m: 100 }); load(); }
+    else {
+      setMessage('Venue created.');
+      setForm({ name: '', lat: null, lng: null, radius_m: 100 });
+      setLocationAccuracy(null);
+      load();
+    }
   }
   async function remove(id) {
     if (!window.confirm('Delete this venue?')) return;
@@ -114,9 +122,29 @@ export function VenuesPage() {
     else load();
   }
   function locate() {
-    navigator.geolocation?.getCurrentPosition(
-      (pos) => setForm((current) => ({ ...current, lat: pos.coords.latitude, lng: pos.coords.longitude })),
-      () => setMessage('Could not read your location.')
+    if (!navigator.geolocation) {
+      setMessage('This browser does not support location access.');
+      return;
+    }
+    setLocating(true);
+    setMessage('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setForm((current) => ({ ...current, lat: pos.coords.latitude, lng: pos.coords.longitude }));
+        setLocationAccuracy(pos.coords.accuracy);
+        setMessage(`Current location shown on the map. GPS accuracy: about ${Math.round(pos.coords.accuracy)} m.`);
+        setLocating(false);
+      },
+      (error) => {
+        const errorMessage = error.code === 1
+          ? 'Location permission denied. Allow location access in your browser settings.'
+          : error.code === 3
+            ? 'Location timed out. Move outdoors and try again.'
+            : 'Could not read your location. Check your device location settings.';
+        setMessage(errorMessage);
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
     );
   }
   return (
@@ -125,12 +153,18 @@ export function VenuesPage() {
         <h2>New venue</h2>
         <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
         <label>Radius: {form.radius_m} m<input type="range" min="20" max="1000" step="10" value={form.radius_m} onChange={(e) => setForm({ ...form, radius_m: e.target.value })} /></label>
-        <button type="button" className="secondary" onClick={locate}>Use my current location</button>
-        {form.lat && <p className="muted">{form.lat.toFixed(6)}, {form.lng.toFixed(6)}</p>}
-        {message && <p className="alert">{message}</p>}
+        <button type="button" className="secondary" onClick={locate} disabled={locating}>
+          {locating ? 'Getting current location...' : 'Use my current location'}
+        </button>
+        {form.lat != null && form.lng != null && <p className="muted">{form.lat.toFixed(6)}, {form.lng.toFixed(6)}</p>}
+        {message && (
+          <p className={`alert ${locationAccuracy != null && locationAccuracy > MAX_GPS_ACCURACY_METERS ? 'warning' : ''}`}>
+            {message}
+          </p>
+        )}
         <button className="primary" type="submit">Create venue</button>
       </form>
-      <div className="panel map-panel"><Suspense fallback={<div className="map-loading">Loading map...</div>}><MapPicker lat={form.lat} lng={form.lng} radius={Number(form.radius_m)} onPick={(lat, lng) => setForm({ ...form, lat, lng })} /></Suspense></div>
+      <div className="panel map-panel"><Suspense fallback={<div className="map-loading">Loading map...</div>}><MapPicker lat={form.lat} lng={form.lng} radius={Number(form.radius_m)} accuracy={locationAccuracy} onPick={(lat, lng) => { setForm((current) => ({ ...current, lat, lng })); setLocationAccuracy(null); setMessage(''); }} /></Suspense></div>
       <div className="panel full-width"><h2>Venues</h2>{venues.map((venue) => <div className="list-row" key={venue.id}><div><strong>{venue.name}</strong><p className="muted">{venue.radius_m} m radius</p></div><button className="danger" onClick={() => remove(venue.id)}>Delete</button></div>)}</div>
     </div>
   );

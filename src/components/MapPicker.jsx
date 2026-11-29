@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { MapContainer, TileLayer, Circle, Marker, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Circle, Marker, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -16,18 +16,30 @@ function ClickPicker({ onPick }) {
   return null;
 }
 
+function MapCenterUpdater({ lat, lng }) {
+  const map = useMap();
+  useEffect(() => {
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      map.setView([lat, lng], Math.max(map.getZoom(), 17), { animate: true });
+    }
+  }, [lat, lng, map]);
+  return null;
+}
+
 export default function MapPicker({ lat, lng, radius = 100, onPick, accuracy }) {
-  const center = useMemo(() => [lat || 14.5995, lng || 120.9842], [lat, lng]);
+  const hasPosition = Number.isFinite(lat) && Number.isFinite(lng);
+  const center = useMemo(() => [lat ?? 14.5995, lng ?? 120.9842], [lat, lng]);
   useEffect(() => {
     L.Marker.prototype.options.icon = defaultIcon;
   }, []);
   return (
-    <MapContainer center={center} zoom={lat ? 17 : 12} style={{ height: 320 }}>
+    <MapContainer center={center} zoom={hasPosition ? 17 : 12} style={{ height: 320 }}>
       <TileLayer
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         attribution="&copy; OpenStreetMap contributors"
       />
-      {lat && lng && (
+      <MapCenterUpdater lat={lat} lng={lng} />
+      {hasPosition && (
         <>
           <Marker position={[lat, lng]} />
           <Circle center={[lat, lng]} radius={radius} pathOptions={{ color: '#2563eb', fillOpacity: 0.12 }} />
