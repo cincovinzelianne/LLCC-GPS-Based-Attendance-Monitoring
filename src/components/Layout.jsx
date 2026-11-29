@@ -1,0 +1,26 @@
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
+import { useAuth } from '../app/AuthContext';
+
+export default function Layout() {
+  const { profile } = useAuth();
+  const navigate = useNavigate();
+  async function logout() {
+    await supabase?.auth.signOut();
+    navigate('/login');
+  }
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <NavLink className="brand" to="/">GPS Attendance</NavLink>
+        <nav>
+          <NavLink to="/">Dashboard</NavLink>
+          <NavLink to="/history">History</NavLink>
+          {profile?.role === 'admin' && <NavLink to="/admin">Admin</NavLink>}
+          <button className="link-button" onClick={logout}>Log out</button>
+        </nav>
+      </header>
+      <main><Outlet /></main>
+    </div>
+  );
+}
