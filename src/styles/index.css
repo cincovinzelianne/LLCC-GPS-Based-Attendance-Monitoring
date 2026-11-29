@@ -89,11 +89,14 @@ input, select { width: 100%; border: 1px solid #d6dee8; border-radius: 9px; padd
 .status { font-weight: 800; }
 .success-text { color: #15803d; }
 .danger-text { color: #b91c1c; }
+.warning-text { color: #b45309; }
 .waiting { color: #64748b; }
+.alert.warning { background: #fffbeb; color: #92400e; }
 .metrics { display: grid; gap: 10px; }
 .metrics div { display: flex; justify-content: space-between; border-bottom: 1px solid #eef2f7; padding-bottom: 8px; }
 .metrics dt { color: #64748b; }.metrics dd { margin: 0; font-weight: 800; }
 .mark-button { width: 100%; margin: 14px 0 4px; }
+.refresh-location { width: 100%; margin-top: 12px; }
 .leaflet-container { border-radius: 14px; z-index: 0; }
 .map-loading { height: 320px; display: grid; place-items: center; background: #e8edf4; border-radius: 14px; }
 .admin-tabs { display: flex; gap: 4px; border-bottom: 1px solid #dfe6ef; margin-bottom: 20px; }
@@ -107,8 +110,26 @@ input, select { width: 100%; border: 1px solid #d6dee8; border-radius: 9px; padd
 .list-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; border-top: 1px solid #edf1f5; padding: 12px 0; }
 .list-row p { margin: 4px 0 0; }
 .row-actions { display: flex; gap: 8px; }
-.summary-grid { max-width: 800px; }
+.summary-grid { max-width: none; grid-template-columns: repeat(4,minmax(0,1fr)); }
 .metric-card { display: flex; justify-content: space-between; align-items: center; }.metric-card strong { font-size: 34px; }
+.admin-overview { display: grid; gap: 20px; }
+.admin-overview-grid { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(250px,1fr); gap: 18px; }
+.section-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.section-heading h2, .admin-quick-actions h2 { margin: 4px 0 0; font-size: 19px; }
+.section-heading > a { color: var(--llcc-blue); font-size: 13px; font-weight: 750; }
+.overview-session { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid #edf1f5; }
+.overview-session .status-dot { align-self: start; margin-top: 5px; }
+.overview-session p { margin: 4px 0 0; }
+.overview-session time { color: #64748b; font-size: 12px; text-align: right; }
+.admin-quick-actions { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+.admin-quick-actions .eyebrow { margin-bottom: -8px; }
+.admin-quick-actions h2 { margin-bottom: 4px; }
+.admin-quick-actions .secondary { width: 100%; }
+.access-page { min-height: calc(100vh - 68px); display: grid; place-items: center; padding: 24px; }
+.access-panel { width: min(520px,100%); }
+.access-panel h1 { margin: 4px 0 10px; }
+.access-panel > p:not(.eyebrow) { color: #64748b; line-height: 1.6; }
+.access-panel .secondary { margin-top: 8px; }
 .checkbox-row { flex-direction: row !important; align-items: center; }.checkbox-row input { width: auto; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
@@ -121,9 +142,19 @@ th { color: #64748b; font-size: 12px; text-transform: uppercase; }
   .topbar { height: auto; min-height: 68px; align-items: flex-start; padding-top: 14px; padding-bottom: 14px; }
   .topbar nav { gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
   .attendance-grid, .admin-grid { grid-template-columns: 1fr; }
+  .admin-overview-grid { grid-template-columns: 1fr; }
+  .summary-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .full-width { grid-column: auto; }
   .page-heading h1 { font-size: 26px; }
   .report-controls { align-items: stretch; flex-direction: column; }.report-controls label { width: 100%; }
+}
+@media (max-width: 520px) {
+  .summary-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .summary-grid .card { padding: 15px; }
+  .metric-card { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .metric-card strong { font-size: 28px; }
+  .overview-session { grid-template-columns: 10px minmax(0,1fr); }
+  .overview-session time { grid-column: 2; text-align: left; }
 }
 @media (max-width: 760px) {
   .auth-layout { padding: 14px; }

@@ -1,3 +1,5 @@
+export const MAX_GPS_ACCURACY_METERS = 100;
+
 export function distanceMeters(lat1, lng1, lat2, lng2) {
   const R = 6371000;
   const toRad = (degrees) => (degrees * Math.PI) / 180;

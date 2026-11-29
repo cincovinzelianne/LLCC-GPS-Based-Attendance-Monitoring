@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useGeolocation } from '../../hooks/useGeolocation';
-import { distanceMeters } from '../../lib/geo';
+import { distanceMeters, MAX_GPS_ACCURACY_METERS } from '../../lib/geo';
 import { attendanceError } from '../../lib/errors';
 
 const MapPicker = lazy(() => import('../../components/MapPicker'));
@@ -14,7 +14,7 @@ export default function AttendancePage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
-  const { pos, getBest, error: geoError } = useGeolocation();
+  const { pos, getCurrent, error: geoError, refresh, refreshing } = useGeolocation();
 
   useEffect(() => {
     if (!supabase) return setLoading(false);
@@ -31,20 +31,31 @@ export default function AttendancePage() {
 
   const venue = session.venues;
   const distance = pos ? distanceMeters(pos.lat, pos.lng, venue.lat, venue.lng) : null;
-  const inside = distance != null && distance <= venue.radius_m && pos.accuracy <= 100;
+  const insideRadius = distance != null && distance <= venue.radius_m;
+  const accuracyAcceptable = pos != null && pos.accuracy <= MAX_GPS_ACCURACY_METERS;
+  const canMark = insideRadius && accuracyAcceptable;
   const now = Date.now();
   const timeOk = now >= new Date(session.starts_at).getTime() && now <= new Date(session.ends_at).getTime();
 
   async function mark() {
-    const best = getBest();
-    if (!best) return setMessage('Getting a GPS fix. Try again when the location marker appears.');
+    const current = getCurrent();
+    if (!current) return setMessage('Getting a GPS fix. Try again when the location marker appears.');
+    if (Date.now() - current.timestamp > 15000) {
+      return setMessage('Your GPS reading is outdated. Refresh your location and try again.');
+    }
+    if (current.accuracy > MAX_GPS_ACCURACY_METERS) {
+      return setMessage(`GPS accuracy is ${Math.round(current.accuracy)} m. Wait for a more accurate reading before marking attendance.`);
+    }
+    if (distanceMeters(current.lat, current.lng, venue.lat, venue.lng) > venue.radius_m) {
+      return setMessage('Your location is outside the venue radius. Move closer and refresh your GPS location.');
+    }
     setSubmitting(true);
     setMessage('');
     const { data, error } = await supabase.rpc('mark_attendance', {
       p_session_id: sessionId,
-      p_lat: best.lat,
-      p_lng: best.lng,
-      p_accuracy: best.accuracy,
+      p_lat: current.lat,
+      p_lng: current.lng,
+      p_accuracy: current.accuracy,
     });
     setSubmitting(false);
     if (error) setMessage(attendanceError(error));
@@ -59,7 +70,7 @@ export default function AttendancePage() {
     : geoError === 'GEOLOCATION_UNSUPPORTED'
       ? 'This browser does not support geolocation.'
       : geoError === 'TIMEOUT'
-        ? 'Location timed out. Move to an open area.'
+        ? 'Location timed out. Move outdoors and refresh your location.'
         : geoError === 'POSITION_UNAVAILABLE'
           ? 'GPS position unavailable.'
           : 'Getting location...';
@@ -75,20 +86,33 @@ export default function AttendancePage() {
           <h2>Location status</h2>
           {!pos ? <p className="status waiting">{geoMessage}</p> : (
             <>
-              <p className={`status ${inside ? 'success-text' : 'danger-text'}`}>{inside ? 'Inside allowed area' : 'Outside allowed area'}</p>
+              <p className={`status ${!accuracyAcceptable ? 'warning-text' : insideRadius ? 'success-text' : 'danger-text'}`}>
+                {!accuracyAcceptable ? 'GPS accuracy too low' : insideRadius ? 'Inside allowed area' : 'Outside allowed area'}
+              </p>
               <dl className="metrics">
                 <div><dt>Distance</dt><dd>{Math.round(distance)} m</dd></div>
                 <div><dt>GPS accuracy</dt><dd>{Math.round(pos.accuracy)} m</dd></div>
                 <div><dt>Allowed radius</dt><dd>{venue.radius_m} m</dd></div>
               </dl>
+              {!accuracyAcceptable && (
+                <p className="alert warning">
+                  GPS accuracy is too low to reliably confirm whether you are within the venue radius. Accuracy must be {MAX_GPS_ACCURACY_METERS} m or better. Enable precise location, move outdoors, and refresh.
+                </p>
+              )}
+              {accuracyAcceptable && !insideRadius && (
+                <p className="alert warning">Move within {venue.radius_m} m of the venue, then refresh your location.</p>
+              )}
             </>
           )}
           {!timeOk && <p className="alert error">Attendance is not open right now.</p>}
           {message && <p className={`alert ${message.startsWith('Attendance marked') ? 'success' : 'error'}`}>{message}</p>}
-          <button className="primary mark-button" onClick={mark} disabled={submitting || !pos || !inside || !timeOk || pos.accuracy > 100}>
+          <button className="secondary refresh-location" type="button" onClick={refresh} disabled={refreshing}>
+            {refreshing ? 'Refreshing GPS...' : 'Refresh GPS location'}
+          </button>
+          <button className="primary mark-button" onClick={mark} disabled={submitting || !pos || !canMark || !timeOk}>
             {submitting ? 'Marking...' : 'Mark Attendance'}
           </button>
-          <p className="privacy">Your location is sent once to verify this attendance and is not tracked continuously.</p>
+          <p className="privacy">Your location is used while this page is open and sent to verify attendance.</p>
         </aside>
       </div>
     </div>

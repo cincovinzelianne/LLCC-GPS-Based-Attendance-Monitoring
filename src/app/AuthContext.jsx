@@ -6,6 +6,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [profileError, setProfileError] = useState('');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -23,6 +24,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!supabase || !session?.user) {
       setProfile(null);
+      setProfileError('');
       setLoading(false);
       return;
     }
@@ -30,11 +32,20 @@ export function AuthProvider({ children }) {
     setLoading(true);
     supabase
       .from('profiles')
-      .select('id,full_name,student_id,last_name,first_name,middle_name,year,college_department,section,role')
+      .select('id,full_name,student_id,role')
       .eq('id', session.user.id)
       .single()
-      .then(({ data }) => {
-        if (active) setProfile(data);
+      .then(({ data, error }) => {
+        if (active) {
+          setProfile(data);
+          setProfileError(error?.message || '');
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setProfile(null);
+          setProfileError(error.message || 'Unable to load your profile.');
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -42,7 +53,7 @@ export function AuthProvider({ children }) {
     return () => { active = false; };
   }, [session]);
 
-  const value = { session, profile, user: session?.user || null, loading };
+  const value = { session, profile, profileError, user: session?.user || null, loading };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

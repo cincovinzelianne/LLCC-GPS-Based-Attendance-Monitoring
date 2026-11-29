@@ -1,5 +1,5 @@
 import { useEffect, useState, lazy, Suspense } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import Papa from 'papaparse';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../app/AuthContext';
@@ -17,16 +17,77 @@ export function AdminLayout() {
 }
 
 export function AdminOverview() {
-  const [counts, setCounts] = useState({ venues: 0, sessions: 0, attendance: 0 });
+  const [summary, setSummary] = useState({ users: 0, venues: 0, sessions: 0, attendanceToday: 0 });
+  const [upcomingSessions, setUpcomingSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setError('Supabase environment variables are not configured.');
+      setLoading(false);
+      return;
+    }
+    const now = new Date();
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const tomorrow = new Date(todayStart);
+    tomorrow.setDate(tomorrow.getDate() + 1);
     Promise.all([
+      supabase.from('profiles').select('id', { count: 'exact', head: true }),
       supabase.from('venues').select('id', { count: 'exact', head: true }),
       supabase.from('sessions').select('id', { count: 'exact', head: true }),
-      supabase.from('attendance').select('id', { count: 'exact', head: true }),
-    ]).then(([a, b, c]) => setCounts({ venues: a.count || 0, sessions: b.count || 0, attendance: c.count || 0 }));
+      supabase.from('attendance').select('id', { count: 'exact', head: true }).gte('created_at', todayStart.toISOString()).lt('created_at', tomorrow.toISOString()),
+      supabase.from('sessions').select('id,title,starts_at,ends_at,venues(name)').eq('is_active', true).gte('ends_at', now.toISOString()).order('starts_at').limit(5),
+    ]).then(([users, venues, sessions, attendance, upcoming]) => {
+      const failure = [users, venues, sessions, attendance, upcoming].find((result) => result.error);
+      if (failure) {
+        setError(failure.error.message);
+        return;
+      }
+      setSummary({
+        users: users.count || 0,
+        venues: venues.count || 0,
+        sessions: sessions.count || 0,
+        attendanceToday: attendance.count || 0,
+      });
+      setUpcomingSessions(upcoming.data || []);
+    }).catch((loadError) => {
+      setError(loadError.message || 'Could not load the admin dashboard.');
+    }).finally(() => setLoading(false));
   }, []);
-  return <div className="card-grid summary-grid"><article className="card metric-card"><span>Venues</span><strong>{counts.venues}</strong></article><article className="card metric-card"><span>Sessions</span><strong>{counts.sessions}</strong></article><article className="card metric-card"><span>Attendance records</span><strong>{counts.attendance}</strong></article></div>;
+  if (loading) return <div className="page-status">Loading admin dashboard...</div>;
+  return (
+    <div className="admin-overview">
+      {error && <p className="alert error">{error}</p>}
+      <div className="card-grid summary-grid">
+        <article className="card metric-card"><span>Registered users</span><strong>{summary.users}</strong></article>
+        <article className="card metric-card"><span>Venues</span><strong>{summary.venues}</strong></article>
+        <article className="card metric-card"><span>Sessions</span><strong>{summary.sessions}</strong></article>
+        <article className="card metric-card"><span>Attendance today</span><strong>{summary.attendanceToday}</strong></article>
+      </div>
+      <div className="admin-overview-grid">
+        <section className="panel">
+          <div className="section-heading"><div><p className="eyebrow">Schedule</p><h2>Upcoming sessions</h2></div><Link to="/admin/sessions">Manage sessions</Link></div>
+          {upcomingSessions.length === 0
+            ? <p className="muted">No upcoming active sessions.</p>
+            : upcomingSessions.map((session) => (
+              <article className="overview-session" key={session.id}>
+                <span className="status-dot live" />
+                <div><strong>{session.title}</strong><p className="muted">{session.venues?.name || 'Venue unavailable'}</p></div>
+                <time dateTime={session.starts_at}>{new Date(session.starts_at).toLocaleString()}</time>
+              </article>
+            ))}
+        </section>
+        <section className="panel admin-quick-actions">
+          <p className="eyebrow">Quick actions</p>
+          <h2>Manage attendance</h2>
+          <Link className="secondary" to="/admin/venues">Create a venue</Link>
+          <Link className="secondary" to="/admin/sessions">Schedule a session</Link>
+          <Link className="secondary" to="/admin/attendance">View attendance reports</Link>
+        </section>
+      </div>
+    </div>
+  );
 }
 
 export function VenuesPage() {

@@ -120,7 +120,7 @@ begin
     raise exception 'OUTSIDE_TIME_WINDOW';
   end if;
 
-  if p_accuracy is not null and p_accuracy > 100 then
+  if p_accuracy is null or p_accuracy < 0 or p_accuracy > 100 then
     raise exception 'GPS_ACCURACY_TOO_LOW';
   end if;
 
