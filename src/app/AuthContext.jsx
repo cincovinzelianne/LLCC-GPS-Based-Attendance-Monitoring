@@ -53,7 +53,8 @@ export function AuthProvider({ children }) {
     return () => { active = false; };
   }, [session]);
 
-  const value = { session, profile, profileError, user: session?.user || null, loading };
+  const syncProfile = (updates) => setProfile((current) => current ? { ...current, ...updates } : current);
+  const value = { session, profile, profileError, user: session?.user || null, loading, syncProfile };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -554,3 +554,32 @@ th { color: #64748b; font-size: 12px; text-transform: uppercase; }
   .student-attendance-map { padding: 9px; }
   .student-location-panel { padding: 17px; }
 }
+.topbar nav .profile-nav-link { display: inline-flex; align-items: center; gap: 7px; }
+.profile-nav-link svg { width: 17px; height: 17px; }
+.profile-page { max-width: 1000px; padding-top: 34px; }
+.profile-page-heading { align-items: center; }
+.profile-card-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+.profile-card { display: flex; align-content: start; gap: 15px; padding: 22px; }
+.profile-details-card { grid-column: 1/-1; }
+.profile-card-heading { display: grid; gap: 5px; }
+.profile-card-heading .eyebrow { font-size: 10px; }
+.profile-card-heading h2 { margin: 0; color: #152b54; font-size: 19px; letter-spacing: -.02em; }
+.profile-card-heading > p:last-child { margin: 0; color: #718096; font-size: 12px; line-height: 1.5; }
+.profile-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px 15px; }
+.profile-fields label, .profile-card > label { display: flex; flex-direction: column; gap: 6px; color: #334155; font-size: 12px; font-weight: 750; }
+.profile-field-wide { grid-column: 1/-1; }
+.profile-card input, .profile-card select { min-width: 0; height: 42px; border-color: #d7dfeb; font-size: 13px; }
+.profile-card input:focus, .profile-card select:focus { outline: none; border-color: var(--llcc-blue); box-shadow: 0 0 0 3px rgba(18,59,135,.1); }
+.profile-card input[readonly] { color: #64748b; background: #f8fafd; }
+.profile-card .primary, .profile-card .secondary { align-self: flex-start; min-width: 170px; }
+@media (max-width: 760px) {
+  .profile-page-heading { align-items: flex-start; }
+  .profile-card-grid { grid-template-columns: 1fr; }
+  .profile-details-card { grid-column: auto; }
+}
+@media (max-width: 520px) {
+  .profile-page { padding: 22px 14px 36px; }
+  .profile-fields { grid-template-columns: 1fr; }
+  .profile-field-wide { grid-column: auto; }
+  .profile-card { padding: 17px; }
+}

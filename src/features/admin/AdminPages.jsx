@@ -27,9 +27,10 @@ export function AdminLayout() {
       </header>
       <nav className="admin-tabs" aria-label="Admin sections">
         <NavLink end to="/admin"><span>01</span>Overview</NavLink>
-        <NavLink to="/admin/venues"><span>02</span>Venues</NavLink>
-        <NavLink to="/admin/sessions"><span>03</span>Sessions</NavLink>
-        <NavLink to="/admin/attendance"><span>04</span>Reports</NavLink>
+        <NavLink to="/admin/students"><span>02</span>Students</NavLink>
+        <NavLink to="/admin/venues"><span>03</span>Venues</NavLink>
+        <NavLink to="/admin/sessions"><span>04</span>Sessions</NavLink>
+        <NavLink to="/admin/attendance"><span>05</span>Reports</NavLink>
       </nav>
       <Outlet />
     </div>
@@ -55,7 +56,7 @@ export function AdminOverview() {
     tomorrow.setDate(tomorrow.getDate() + 1);
     const nowIso = now.toISOString();
     Promise.all([
-      supabase.from('profiles').select('id', { count: 'exact', head: true }),
+      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'user'),
       supabase.from('venues').select('id', { count: 'exact', head: true }),
       supabase.from('sessions').select('id', { count: 'exact', head: true }),
       supabase.from('attendance').select('id', { count: 'exact', head: true }).gte('created_at', todayStart.toISOString()).lt('created_at', tomorrow.toISOString()),
@@ -111,7 +112,8 @@ export function AdminOverview() {
           <div><p className="eyebrow">Operations</p><h2>Quick actions</h2><p className="muted">Common tasks for your attendance program.</p></div>
           <Link to="/admin/venues"><span className="action-number">01</span><span><strong>Create a venue</strong><small>Set a campus location and radius</small></span><b aria-hidden="true">→</b></Link>
           <Link to="/admin/sessions"><span className="action-number">02</span><span><strong>Schedule a session</strong><small>Choose a venue and attendance window</small></span><b aria-hidden="true">→</b></Link>
-          <Link to="/admin/attendance"><span className="action-number">03</span><span><strong>View attendance reports</strong><small>Review and export student records</small></span><b aria-hidden="true">→</b></Link>
+          <Link to="/admin/students"><span className="action-number">03</span><span><strong>Manage students</strong><small>Search registered student profiles</small></span><b aria-hidden="true">→</b></Link>
+          <Link to="/admin/attendance"><span className="action-number">04</span><span><strong>View attendance reports</strong><small>Review and export student records</small></span><b aria-hidden="true">→</b></Link>
         </section>
       </div>
     </div>
@@ -385,6 +387,135 @@ export function SessionsPage() {
       </form>
       <div className="panel admin-list-panel session-list-panel"><div className="admin-list-heading"><div><p className="eyebrow">All attendance windows</p><h2>Sessions</h2></div><span>{sessions.length} total</span></div>{sessions.length === 0 ? <div className="admin-empty compact"><strong>No sessions scheduled</strong><p>Create a session to open an attendance window.</p></div> : sessions.map((session) => <div className="list-row admin-entity-row" key={session.id}><span className={`entity-mark ${session.is_active ? 'active' : ''}`}><KpiIcon name="sessions" /></span><div className="entity-copy"><strong>{session.title}</strong><p>{session.venues?.name || 'Venue unavailable'} · {session.venues?.radius_m ?? '—'} m geofence · {new Date(session.starts_at).toLocaleString()} – {new Date(session.ends_at).toLocaleString()}</p></div><span className={`entity-state ${session.is_active ? 'active' : ''}`}>{session.is_active ? 'Active' : 'Paused'}</span><div className="row-actions"><button className="secondary" type="button" onClick={() => edit(session)}>Edit</button><button className="secondary" type="button" onClick={() => toggle(session)}>{session.is_active ? 'Deactivate' : 'Activate'}</button><button className="danger" type="button" onClick={() => remove(session.id)}>Delete</button></div></div>)}</div>
     </div>
+  );
+}
+
+export function StudentsPage() {
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [scope, setScope] = useState('all');
+  const [department, setDepartment] = useState('');
+  const [section, setSection] = useState('');
+  const [page, setPage] = useState(0);
+  const pageSize = 25;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(0);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  const filterOptionsQuery = useQuery({
+    queryKey: ['admin-student-filter-options'],
+    enabled: Boolean(supabase),
+    staleTime: 30000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('profiles')
+        .select('college_department,section')
+        .eq('role', 'user')
+        .limit(1000);
+      if (error) throw error;
+      return data || [];
+    },
+  });
+  const filterProfiles = filterOptionsQuery.data || [];
+  const departments = [...new Set(filterProfiles.map((profile) => profile.college_department).filter(Boolean))].sort();
+  const sections = [...new Set(filterProfiles
+    .filter((profile) => profile.college_department === department && profile.section)
+    .map((profile) => profile.section))].sort();
+
+  const studentsQuery = useQuery({
+    queryKey: ['admin-students', search, scope, department, section, page],
+    enabled: Boolean(supabase),
+    refetchInterval: 30000,
+    queryFn: async () => {
+      if (scope !== 'all' && !department) return { students: [], count: 0 };
+      let query = supabase.from('profiles')
+        .select('id,last_name,first_name,middle_name,full_name,student_id,year,college_department,section,created_at', { count: 'exact' })
+        .eq('role', 'user');
+      if (scope !== 'all') query = query.eq('college_department', department);
+      if (scope === 'section' && section) query = query.eq('section', section);
+      const safeSearch = search.replace(/[^\p{L}\p{N}\s'-]/gu, '');
+      if (safeSearch) {
+        const pattern = `%${safeSearch}%`;
+        query = query.or([
+          `full_name.ilike.${pattern}`,
+          `first_name.ilike.${pattern}`,
+          `last_name.ilike.${pattern}`,
+          `middle_name.ilike.${pattern}`,
+          `student_id.ilike.${pattern}`,
+          `college_department.ilike.${pattern}`,
+          `section.ilike.${pattern}`,
+        ].join(','));
+      }
+      const { data, count, error } = await query
+        .order('last_name', { ascending: true })
+        .order('first_name', { ascending: true })
+        .range(page * pageSize, (page + 1) * pageSize - 1);
+      if (error) throw error;
+      return { students: data || [], count: count || 0 };
+    },
+  });
+  const students = studentsQuery.data?.students || [];
+  const count = studentsQuery.data?.count || 0;
+  const loading = studentsQuery.isFetching;
+  const error = studentsQuery.error?.message
+    || filterOptionsQuery.error?.message
+    || (!supabase ? 'Supabase environment variables are not configured.' : '');
+  const firstRecord = count === 0 ? 0 : page * pageSize + 1;
+  const lastRecord = Math.min((page + 1) * pageSize, count);
+
+  return (
+    <section className="panel report-shell">
+      <header className="report-header">
+        <div>
+          <p className="eyebrow">Student directory</p>
+          <h2>Student management</h2>
+          <p className="muted">Browse registered student profiles and find students by name, ID, department, or section.</p>
+        </div>
+        <span className="admin-section-count">{count.toLocaleString()} matching students</span>
+      </header>
+      <div className="report-filter-grid">
+        <label>View by<select value={scope} onChange={(event) => { setScope(event.target.value); setDepartment(''); setSection(''); setPage(0); }}>
+          <option value="all">All</option><option value="department">Department</option><option value="section">Sections</option>
+        </select></label>
+        {scope !== 'all' && <label>Department<select value={department} onChange={(event) => { setDepartment(event.target.value); setSection(''); setPage(0); }}>
+          <option value="">Select department</option>{departments.map((value) => <option key={value} value={value}>{value}</option>)}
+        </select></label>}
+        {scope === 'section' && <label>Section<select value={section} onChange={(event) => { setSection(event.target.value); setPage(0); }} disabled={!department}>
+          <option value="">All sections</option>{sections.map((value) => <option key={value} value={value}>{value}</option>)}
+        </select></label>}
+        <label>Search students<input type="search" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Name, student ID, department, or section" /></label>
+      </div>
+      {error && <p className="alert error report-error">{error}</p>}
+      <div className="table-wrap report-table-wrap">
+        <table className="report-table">
+          <thead><tr><th>Last name</th><th>First name</th><th>Middle initial</th><th>Student ID</th><th>Year</th><th>Department</th><th>Section</th><th>Registered</th></tr></thead>
+          <tbody>{students.map((student) => (
+            <tr key={student.id}>
+              <td>{student.last_name || '-'}</td>
+              <td>{student.first_name || '-'}</td>
+              <td>{getMiddleInitial(student.middle_name)}</td>
+              <td>{student.student_id || '-'}</td>
+              <td>{student.year || '-'}</td>
+              <td>{student.college_department || '-'}</td>
+              <td>{student.section || '-'}</td>
+              <td>{student.created_at ? new Date(student.created_at).toLocaleDateString() : '-'}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {!loading && students.length === 0 && <div className="empty-state">No registered students match this search.</div>}
+        {loading && <div className="report-loading">Updating student directory…</div>}
+      </div>
+      <div className="pagination report-pagination">
+        <span className="report-range">Showing {firstRecord}–{lastRecord} of {count.toLocaleString()}</span>
+        <button className="secondary" disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>Previous</button>
+        <span>Page {page + 1}</span>
+        <button className="secondary" disabled={lastRecord >= count || loading} onClick={() => setPage(page + 1)}>Next</button>
+      </div>
+    </section>
   );
 }
 

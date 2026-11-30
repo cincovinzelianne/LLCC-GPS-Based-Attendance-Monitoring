@@ -30,6 +30,8 @@ Students can view attendance sessions, verify their current location against a v
 ### Admin console
 
 - View attendance summaries and key metrics.
+- Browse registered student profiles with All, Department, or Section filters; search by name, student ID, department, or section.
+- Open profile management to update an admin display name or student details, change the LLCC sign-in email, or set a new password.
 - Create, edit, activate, deactivate, and delete attendance sessions.
 - Search for a venue on the map, set its location and allowed radius, and edit venue details.
 - Review attendance by overall, department, section, session, and status.
@@ -172,7 +174,9 @@ The attendance status is saved when a student checks in. If the administrator se
 | `/` | Student | Dashboard and available sessions |
 | `/attend/:sessionId` | Student | GPS check-in for a session |
 | `/history` | Student | Personal attendance history |
+| `/profile` | Student or admin | Edit profile details, sign-in email, and password |
 | `/admin` | Admin | Overview and key metrics |
+| `/admin/students` | Admin | Registered student directory |
 | `/admin/venues` | Admin | Venue and geofence management |
 | `/admin/sessions` | Admin | Attendance session management |
 | `/admin/attendance` | Admin | Attendance report and CSV export |

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import llccLogo from '../../assets/llcc.jpg';
+import { STUDENT_DEPARTMENTS, STUDENT_SECTIONS_BY_DEPARTMENT, STUDENT_YEARS } from './studentOptions';
 
 function AuthCard({ title, subtitle, children }) {
   return (
@@ -68,31 +69,6 @@ export function Signup() {
   });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
-  const sectionsByDepartment = {
-    'College of Technology': [
-      'BSIT Comptech 4A',
-      'BSIT Comptech 4B',
-      'BSIT Comptech 4C',
-      'BSIT Comptech 4D',
-      'BSIT Electronics 4AE',
-    ],
-    'College of Education': [
-      'BEED 4A',
-      'BEED 4B',
-      'BSED English 4A',
-      'BSED English 4B',
-      'BSED Filipino 4A',
-      'BSED Mathematics 4A',
-      'BSED SOCIAL STUDIES 4A',
-    ],
-    'College of Hospitality & Tourism Management': [
-      'BSTM 4A',
-      'BSTM 4B',
-      'BSHM 4A',
-      'BSHM 4B',
-      'BSHM 4C',
-    ],
-  };
   async function submit(event) {
     event.preventDefault();
     setError('');
@@ -130,10 +106,7 @@ export function Signup() {
         <label className="signup-student-id">Student ID<input value={form.studentId} onChange={(e) => update('studentId', e.target.value)} required /></label>
         <label className="signup-year">Year
           <select value={form.year} onChange={(e) => update('year', e.target.value)}>
-            <option>1st Year</option>
-            <option>2nd Year</option>
-            <option>3rd Year</option>
-            <option>4th Year</option>
+            {STUDENT_YEARS.map((year) => <option key={year}>{year}</option>)}
           </select>
         </label>
         <label className="signup-department">College department
@@ -143,16 +116,14 @@ export function Signup() {
             required
           >
             <option value="">Select department</option>
-            <option>College of Technology</option>
-            <option>College of Education</option>
-            <option>College of Hospitality &amp; Tourism Management</option>
+            {STUDENT_DEPARTMENTS.map((department) => <option key={department}>{department}</option>)}
           </select>
         </label>
         {form.collegeDepartment && (
           <label className="signup-section">Section
             <select value={form.section} onChange={(e) => update('section', e.target.value)} required>
               <option value="">Select section</option>
-              {sectionsByDepartment[form.collegeDepartment].map((section) => (
+              {STUDENT_SECTIONS_BY_DEPARTMENT[form.collegeDepartment].map((section) => (
                 <option key={section}>{section}</option>
               ))}
             </select>
