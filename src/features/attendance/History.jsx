@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../app/AuthContext';
 import { supabase } from '../../lib/supabase';
@@ -14,57 +14,21 @@ function HistoryIcon({ name }) {
 }
 
 export default function History() {
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState(null);
   const { user } = useAuth();
 
-  useEffect(() => {
-    let active = true;
-    let fetching = false;
-    if (!supabase) {
-      setError('Supabase is not configured. Please contact your administrator.');
-      setLoading(false);
-      return () => { active = false; };
-    }
-    async function refresh() {
-      if (fetching) return;
-      fetching = true;
-      try {
-        const { data, error: queryError } = await supabase.from('attendance').select('id,status,created_at,distance_m,accuracy_m,sessions(title,venues(name))').order('created_at', { ascending: false });
-        if (!active) return;
-        if (queryError) setError(queryError.message);
-        else {
-          setRows(data || []);
-          setError('');
-          setLastUpdated(Date.now());
-        }
-      } catch (loadError) {
-        if (active) setError(loadError.message || 'Could not load your attendance history.');
-      } finally {
-        fetching = false;
-        if (active) setLoading(false);
-      }
-    }
-    const channel = supabase.channel(`student-history-${user?.id || 'session'}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, refresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'venues' }, refresh);
-    if (user?.id) {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'attendance', filter: `user_id=eq.${user.id}` }, refresh);
-    }
-    channel.subscribe((status) => {
-      if (active) setRealtimeConnected(status === 'SUBSCRIBED');
-    });
-    const timer = window.setInterval(refresh, 30000);
-    refresh();
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      supabase.removeChannel(channel);
-    };
-  }, [user?.id]);
+  const { data: rows = [], isLoading: loading, error: queryError, dataUpdatedAt: lastUpdated } = useQuery({
+    queryKey: ['student-attendance-history', user?.id],
+    enabled: Boolean(supabase && user?.id),
+    refetchInterval: 30000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('attendance')
+        .select('id,status,created_at,distance_m,accuracy_m,sessions(title,venues(name))')
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      return data || [];
+    },
+  });
+  const error = queryError?.message || (!supabase ? 'Supabase is not configured. Please contact your administrator.' : '');
 
   if (loading) return <div className="page-status student-loading"><span className="student-spinner" />Loading your attendance history...</div>;
 
@@ -87,7 +51,7 @@ export default function History() {
       </section>
 
       <section className="student-history-panel">
-        <div className="student-history-panel-heading"><div><p className="eyebrow">Verified records</p><h2>Recent attendance</h2></div><div className="student-history-heading-meta"><span className={`student-live-sync ${realtimeConnected ? 'is-live' : ''}`}><i />{realtimeConnected ? 'Live data' : 'Auto-refresh · 30 sec'}</span>{lastUpdated && <small>Updated {new Date(lastUpdated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</small>}<span>{rows.length} {rows.length === 1 ? 'record' : 'records'}</span></div></div>
+        <div className="student-history-panel-heading"><div><p className="eyebrow">Verified records</p><h2>Recent attendance</h2></div><div className="student-history-heading-meta"><span className="student-live-sync"><i />Auto-refresh · 30 sec</span>{lastUpdated && <small>Updated {new Date(lastUpdated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</small>}<span>{rows.length} {rows.length === 1 ? 'record' : 'records'}</span></div></div>
         {rows.length === 0 ? (
           <div className="student-empty-state">
             <span className="student-empty-icon"><HistoryIcon name="records" /></span>

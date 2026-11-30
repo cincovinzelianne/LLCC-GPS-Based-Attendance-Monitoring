@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../app/AuthContext';
 import llccLogo from '../../assets/llcc.jpg';
@@ -23,65 +24,29 @@ function formatDate(value) {
 }
 
 export default function Dashboard() {
-  const [sessions, setSessions] = useState([]);
-  const [attendance, setAttendance] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [now, setNow] = useState(Date.now());
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState(null);
   const { profile, user } = useAuth();
 
-  useEffect(() => {
-    let active = true;
-    let fetching = false;
-    if (!supabase) {
-      setError('Supabase is not configured. Please contact your administrator.');
-      setLoading(false);
-      return () => { active = false; };
-    }
-    async function refresh() {
-      if (fetching) return;
-      fetching = true;
-      try {
-        const [sessionResult, attendanceResult] = await Promise.all([
-          supabase.from('sessions').select('id,title,starts_at,ends_at,venue_id,venues(id,name,lat,lng,radius_m)').eq('is_active', true).order('starts_at'),
-          supabase.from('attendance').select('session_id,status,created_at'),
-        ]);
-        if (!active) return;
-        const failure = sessionResult.error || attendanceResult.error;
-        if (failure) {
-          setError(failure.message);
-          return;
-        }
-        setSessions(sessionResult.data || []);
-        setAttendance(attendanceResult.data || []);
-        setError('');
-        setLastUpdated(Date.now());
-      } catch (loadError) {
-        if (active) setError(loadError.message || 'Could not load your attendance dashboard.');
-      } finally {
-        fetching = false;
-        if (active) setLoading(false);
-      }
-    }
-    const channel = supabase.channel(`student-dashboard-${user?.id || 'session'}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, refresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'venues' }, refresh);
-    if (user?.id) {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'attendance', filter: `user_id=eq.${user.id}` }, refresh);
-    }
-    channel.subscribe((status) => {
-      if (active) setRealtimeConnected(status === 'SUBSCRIBED');
-    });
-    const timer = window.setInterval(refresh, 30000);
-    refresh();
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      supabase.removeChannel(channel);
-    };
-  }, [user?.id]);
+  const { data: dashboardData, isLoading: loading, error: queryError, dataUpdatedAt: lastUpdated } = useQuery({
+    queryKey: ['student-dashboard', user?.id],
+    enabled: Boolean(supabase && user?.id),
+    refetchInterval: 30000,
+    queryFn: async () => {
+      const [sessionResult, attendanceResult] = await Promise.all([
+        supabase.from('sessions').select('id,title,starts_at,ends_at,venue_id,venues(id,name,lat,lng,radius_m)').eq('is_active', true).order('starts_at'),
+        supabase.from('attendance').select('session_id,status,created_at'),
+      ]);
+      const failure = sessionResult.error || attendanceResult.error;
+      if (failure) throw failure;
+      return {
+        sessions: sessionResult.data || [],
+        attendance: attendanceResult.data || [],
+      };
+    },
+  });
+  const sessions = dashboardData?.sessions || [];
+  const attendance = dashboardData?.attendance || [];
+  const error = queryError?.message || (!supabase ? 'Supabase is not configured. Please contact your administrator.' : '');
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30000);
@@ -142,7 +107,7 @@ export default function Dashboard() {
         <div className="student-section-heading">
           <div><p className="eyebrow">Your schedule</p><h2>Attendance sessions</h2><p>Choose an open session to verify your location and mark attendance.</p></div>
           <div className="student-session-heading-meta">
-            <span className={`student-live-sync ${realtimeConnected ? 'is-live' : ''}`}><i />{realtimeConnected ? 'Live data' : 'Auto-refresh · 30 sec'}</span>
+            <span className="student-live-sync"><i />Auto-refresh · 30 sec</span>
             {lastUpdated && <small>Updated {new Date(lastUpdated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</small>}
             <span className="student-session-count">{sessions.length} {sessions.length === 1 ? 'session' : 'sessions'}</span>
           </div>

@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../app/AuthContext';
@@ -11,79 +12,40 @@ const MapPicker = lazy(() => import('../../components/MapPicker'));
 export default function AttendancePage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
-  const [session, setSession] = useState(null);
-  const [attendanceRecord, setAttendanceRecord] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
-  const [dataError, setDataError] = useState('');
-  const [realtimeConnected, setRealtimeConnected] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState(null);
   const [now, setNow] = useState(Date.now());
-  const activeVenueId = useRef(null);
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const { pos, getCurrent, error: geoError, refresh, refreshing } = useGeolocation();
 
-  useEffect(() => {
-    let active = true;
-    let fetching = false;
-    if (!supabase) {
-      setDataError('Supabase is not configured. Please contact your administrator.');
-      setLoading(false);
-      return () => { active = false; };
-    }
-
-    async function refreshSession() {
-      if (fetching) return;
-      fetching = true;
-      try {
-        const attendanceQuery = user?.id
-          ? supabase.from('attendance').select('id,status,created_at,distance_m').eq('session_id', sessionId).maybeSingle()
-          : Promise.resolve({ data: null, error: null });
-        const [sessionResult, attendanceResult] = await Promise.all([
-          supabase.from('sessions').select('*,venues(*)').eq('id', sessionId).single(),
-          attendanceQuery,
-        ]);
-        if (!active) return;
-        if (sessionResult.error) {
-          setDataError('Could not load the latest session and venue details.');
-          return;
-        }
-        activeVenueId.current = sessionResult.data.venue_id;
-        setSession(sessionResult.data);
-        if (attendanceResult.error) setDataError('Could not verify whether attendance has already been marked.');
-        else {
-          setAttendanceRecord(attendanceResult.data);
-          setDataError('');
-        }
-        setLastUpdated(Date.now());
-      } catch (loadError) {
-        if (active) setDataError(loadError.message || 'Could not refresh the latest session details.');
-      } finally {
-        fetching = false;
-        if (active) setLoading(false);
-      }
-    }
-
-    const channel = supabase.channel(`attendance-session-${sessionId}-${user?.id || 'user'}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions', filter: `id=eq.${sessionId}` }, refreshSession)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'venues' }, (change) => {
-        if (change.new?.id === activeVenueId.current || change.old?.id === activeVenueId.current) refreshSession();
-      });
-    if (user?.id) {
-      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'attendance', filter: `user_id=eq.${user.id}` }, refreshSession);
-    }
-    channel.subscribe((status) => {
-      if (active) setRealtimeConnected(status === 'SUBSCRIBED');
-    });
-    const timer = window.setInterval(refreshSession, 15000);
-    refreshSession();
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      supabase.removeChannel(channel);
-    };
-  }, [sessionId, user?.id]);
+  const sessionQuery = useQuery({
+    queryKey: ['attendance-session', sessionId, user?.id],
+    enabled: Boolean(supabase && sessionId && user?.id),
+    refetchInterval: 30000,
+    queryFn: async () => {
+      const attendanceQuery = supabase.from('attendance')
+        .select('id,status,created_at,distance_m')
+        .eq('session_id', sessionId)
+        .maybeSingle();
+      const [sessionResult, attendanceResult] = await Promise.all([
+        supabase.from('sessions').select('*,venues(*)').eq('id', sessionId).single(),
+        attendanceQuery,
+      ]);
+      if (sessionResult.error) throw new Error('Could not load the latest session and venue details.');
+      if (attendanceResult.error) throw new Error('Could not verify whether attendance has already been marked.');
+      return {
+        session: sessionResult.data,
+        attendanceRecord: attendanceResult.data,
+      };
+    },
+  });
+  const session = sessionQuery.data?.session || null;
+  const attendanceRecord = sessionQuery.data?.attendanceRecord || null;
+  const loading = sessionQuery.isLoading;
+  const dataError = sessionQuery.error?.message
+    || (!supabase ? 'Supabase is not configured. Please contact your administrator.' : '');
+  const lastUpdated = sessionQuery.dataUpdatedAt || null;
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -129,7 +91,12 @@ export default function AttendancePage() {
     setSubmitting(false);
     if (error) setMessage(attendanceError(error));
     else {
-      setAttendanceRecord({ status: data.status, distance_m: data.distance_m, created_at: new Date().toISOString() });
+      const markedRecord = { status: data.status, distance_m: data.distance_m, created_at: new Date().toISOString() };
+      queryClient.setQueryData(['attendance-session', sessionId, user?.id], (current) => current
+        ? { ...current, attendanceRecord: markedRecord }
+        : current);
+      queryClient.invalidateQueries({ queryKey: ['student-attendance-history', user?.id] });
+      queryClient.invalidateQueries({ queryKey: ['student-dashboard', user?.id] });
       setMessage(`Attendance marked: ${data.status}, ${Math.round(data.distance_m)} m from venue.`);
       setTimeout(() => navigate('/history'), 1000);
     }
@@ -157,7 +124,7 @@ export default function AttendancePage() {
         <span><strong>Allowed radius</strong>{venue.radius_m} m</span>
       </div>
       {dataError && <p className="alert error student-dashboard-alert">{dataError}</p>}
-      <div className="student-data-sync"><span className={`student-live-sync ${realtimeConnected ? 'is-live' : ''}`}><i />{realtimeConnected ? 'Live session and venue data' : 'Auto-refresh · 15 sec'}</span>{lastUpdated && <small>Latest data {new Date(lastUpdated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</small>}</div>
+      <div className="student-data-sync"><span className="student-live-sync"><i />Auto-refresh · 30 sec</span>{lastUpdated && <small>Latest data {new Date(lastUpdated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</small>}</div>
       <div className="attendance-grid student-attendance-grid">
         <section className="student-attendance-map">
           <div className="student-attendance-map-heading"><div><p className="eyebrow">Live location</p><h2>Venue map</h2></div><span className={`student-map-live ${pos ? 'is-current' : ''}`}><i />{pos ? `GPS fix · ${gpsAgeSeconds}s ago` : geoError ? 'GPS unavailable' : 'Waiting for GPS'}</span></div>

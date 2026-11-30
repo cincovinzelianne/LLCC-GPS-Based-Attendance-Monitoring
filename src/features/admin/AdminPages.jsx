@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import Papa from 'papaparse';
 import { supabase } from '../../lib/supabase';
@@ -395,14 +396,34 @@ export function ReportsPage() {
   const [department, setDepartment] = useState('');
   const [section, setSection] = useState('');
   const [sessionId, setSessionId] = useState('');
-  const [rows, setRows] = useState([]);
-  const [count, setCount] = useState(0);
+  const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(0);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [realtimeStatus, setRealtimeStatus] = useState('Connecting live updates...');
   const pageSize = 25;
+
+  const reportQueryResult = useQuery({
+    queryKey: ['admin-attendance-report', sessionId, scope, department, section, statusFilter, page, pageSize],
+    enabled: Boolean(supabase),
+    refetchInterval: 30000,
+    queryFn: async () => {
+      if (scope !== 'overall' && !department) return { rows: [], count: 0 };
+      let query = supabase.from('admin_attendance_report').select('*', { count: 'exact' });
+      if (sessionId) query = query.eq('session_id', sessionId);
+      if (scope !== 'overall' && department) query = query.eq('department', department);
+      if (scope === 'section' && section) query = query.eq('section', section);
+      if (statusFilter !== 'all') query = query.eq('status', statusFilter);
+      const { data, count: total, error: queryError } = await query
+        .order('created_at', { ascending: false })
+        .range(page * pageSize, (page + 1) * pageSize - 1);
+      if (queryError) throw queryError;
+      return { rows: data || [], count: total || 0 };
+    },
+  });
+  const rows = reportQueryResult.data?.rows || [];
+  const count = reportQueryResult.data?.count || 0;
+  const loading = reportQueryResult.isFetching;
+  const reportError = reportQueryResult.error?.message
+    || (!supabase ? 'Supabase environment variables are not configured.' : '');
 
   useEffect(() => {
     let active = true;
@@ -431,71 +452,6 @@ export function ReportsPage() {
     return () => { active = false; };
   }, []);
 
-  useEffect(() => {
-    if (!supabase) {
-      setError('Supabase environment variables are not configured.');
-      setLoading(false);
-      return;
-    }
-
-    let active = true;
-    const from = page * pageSize;
-    async function loadRows() {
-      setLoading(true);
-      setError('');
-      if (scope !== 'overall' && !department) {
-        setRows([]);
-        setCount(0);
-        setLoading(false);
-        return;
-      }
-      let query = supabase.from('admin_attendance_report').select('*', { count: 'exact' });
-      if (sessionId) query = query.eq('session_id', sessionId);
-      if (scope !== 'overall' && department) query = query.eq('department', department);
-      if (scope === 'section' && section) query = query.eq('section', section);
-      const { data, count: total, error: queryError } = await query
-        .order('created_at', { ascending: false })
-        .range(from, from + pageSize - 1);
-      if (!active) return;
-      if (queryError) {
-        setRows([]);
-        setCount(0);
-        setError(queryError.message);
-      } else {
-        setRows(data || []);
-        setCount(total || 0);
-      }
-      setLoading(false);
-    }
-    loadRows().catch((loadError) => {
-      if (active) {
-        setError(loadError.message || 'Could not load attendance report.');
-        setLoading(false);
-      }
-    });
-    return () => { active = false; };
-  }, [sessionId, scope, department, section, page, pageSize, refreshKey]);
-
-  useEffect(() => {
-    if (!supabase) return undefined;
-    const channel = supabase.channel('admin-attendance-report')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => {
-        setRefreshKey((key) => key + 1);
-      })
-      .subscribe((status) => {
-        setRealtimeStatus(status === 'SUBSCRIBED'
-          ? 'Live updates on'
-          : status === 'CHANNEL_ERROR' || status === 'TIMED_OUT'
-            ? 'Auto-refreshing every 30 seconds'
-            : 'Connecting live updates...');
-      });
-    const refreshTimer = window.setInterval(() => setRefreshKey((key) => key + 1), 30000);
-    return () => {
-      window.clearInterval(refreshTimer);
-      supabase.removeChannel(channel);
-    };
-  }, []);
-
   const filteredSections = [...new Set(departmentSections
     .filter((item) => item.department === department)
     .map((item) => item.section))].sort();
@@ -505,6 +461,7 @@ export function ReportsPage() {
     if (sessionId) query = query.eq('session_id', sessionId);
     if (scope !== 'overall' && department) query = query.eq('department', department);
     if (scope === 'section' && section) query = query.eq('section', section);
+    if (statusFilter !== 'all') query = query.eq('status', statusFilter);
     return query;
   }
 
@@ -526,6 +483,7 @@ export function ReportsPage() {
         Year: row.year || '',
         Department: row.department || '',
         Section: row.section || '',
+        Status: formatAttendanceStatus(row.status),
         Date: new Date(row.created_at).toLocaleDateString(),
         'Marked time': new Date(row.created_at).toLocaleTimeString(),
       })));
@@ -551,7 +509,7 @@ export function ReportsPage() {
       </div>
       <div className="report-summary">
         <div><span className="report-count-label">Matching records</span><strong aria-live="polite">{loading ? '…' : count.toLocaleString()}</strong></div>
-        <span className="live-indicator"><i />{realtimeStatus}</span>
+        <span className="live-indicator"><i />Auto-refresh · 30 sec</span>
       </div>
       <div className="report-filter-grid">
         <label>View by<select value={scope} onChange={(event) => { setScope(event.target.value); setDepartment(''); setSection(''); setPage(0); }}>
@@ -566,15 +524,19 @@ export function ReportsPage() {
         <label>Session<select value={sessionId} onChange={(event) => { setSessionId(event.target.value); setPage(0); }}>
           <option value="">All sessions</option>{sessions.map((session) => <option key={session.id} value={session.id}>{session.title} · {session.venues?.name || 'Venue'}</option>)}
         </select></label>
+        <label>Status<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(0); }}>
+          <option value="all">All statuses</option><option value="present">Present</option><option value="late">Late</option>
+        </select></label>
       </div>
-      {error && <p className="alert error report-error">{error}</p>}
+      {(error || reportError) && <p className="alert error report-error">{error || reportError}</p>}
       <div className="table-wrap report-table-wrap">
-        <table className="report-table"><thead><tr><th>Last name</th><th>First name</th><th>Middle initial</th><th>Student ID</th><th>Year</th><th>Department</th><th>Section</th><th>Date</th><th>Marked time</th></tr></thead>
+        <table className="report-table"><thead><tr><th>Last name</th><th>First name</th><th>Middle initial</th><th>Student ID</th><th>Year</th><th>Department</th><th>Section</th><th>Date</th><th>Marked time</th><th>Status</th></tr></thead>
           <tbody>{rows.map((row) => (
             <tr key={row.attendance_id}>
               <td>{row.last_name || '-'}</td><td>{row.first_name || '-'}</td><td>{getMiddleInitial(row.middle_name)}</td>
               <td>{row.student_id || '-'}</td><td>{row.year || '-'}</td><td>{row.department || '-'}</td><td>{row.section || '-'}</td>
               <td>{new Date(row.created_at).toLocaleDateString()}</td><td>{new Date(row.created_at).toLocaleTimeString()}</td>
+              <td><span className={`report-status ${row.status === 'late' ? 'late' : 'present'}`}>{formatAttendanceStatus(row.status)}</span></td>
             </tr>
           ))}</tbody>
         </table>
@@ -594,4 +556,8 @@ export function ReportsPage() {
 function getMiddleInitial(value) {
   const initial = Array.from(value?.trim() || '')[0];
   return initial ? `${initial.toLocaleUpperCase()}.` : '-';
+}
+
+function formatAttendanceStatus(status) {
+  return status === 'late' ? 'Late' : 'Present';
 }
