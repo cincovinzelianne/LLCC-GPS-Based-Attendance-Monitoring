@@ -36,6 +36,7 @@ export default function AttendancePage() {
       const attendanceQuery = supabase.from('attendance')
         .select('id,status,created_at,distance_m')
         .eq('session_id', sessionId)
+        .eq('user_id', user.id)
         .maybeSingle();
       const [sessionResult, attendanceResult] = await Promise.all([
         supabase.from('sessions').select('*,venues(*)').eq('id', sessionId).single(),

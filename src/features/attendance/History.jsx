@@ -23,6 +23,7 @@ export default function History() {
     queryFn: async () => {
       const { data, error } = await supabase.from('attendance')
         .select('id,status,created_at,distance_m,accuracy_m,sessions(title,venues(name))')
+        .eq('user_id', user.id)
         .order('created_at', { ascending: false });
       if (error) throw error;
       return data || [];

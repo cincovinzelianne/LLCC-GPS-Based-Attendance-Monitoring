@@ -34,7 +34,7 @@ export default function Dashboard() {
     queryFn: async () => {
       const [sessionResult, attendanceResult] = await Promise.all([
         supabase.from('sessions').select('id,title,starts_at,ends_at,venue_id,venues(id,name,lat,lng,radius_m)').eq('is_active', true).order('starts_at'),
-        supabase.from('attendance').select('session_id,status,created_at'),
+        supabase.from('attendance').select('session_id,status,created_at').eq('user_id', user.id),
       ]);
       const failure = sessionResult.error || attendanceResult.error;
       if (failure) throw failure;
