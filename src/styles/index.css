@@ -235,6 +235,13 @@ input, select { width: 100%; border: 1px solid #d6dee8; border-radius: 9px; padd
 .entity-copy p { margin: 4px 0 0; color: #748197; font-size: 11px; line-height: 1.5; }
 .entity-state { padding: 5px 8px; border: 1px solid #e5e9ef; border-radius: 999px; color: #64748b; background: #f8fafd; font-size: 10px; font-weight: 800; white-space: nowrap; }
 .entity-state.active { border-color: #c7ead3; color: #16803d; background: #effaf2; }
+.checkin-challenge-card { display: flex; align-items: center; gap: 18px; margin: 0 0 14px 50px; padding: 16px; border: 1px solid #e2e8f1; border-radius: 13px; background: linear-gradient(135deg,#fbfcff,#f2f6fc); }
+.checkin-qr-frame { width: 210px; min-height: 210px; flex: 0 0 210px; display: grid; place-items: center; padding: 10px; border: 1px solid #e6ebf2; border-radius: 11px; background: white; }
+.checkin-qr-frame svg { display: block; max-width: 100%; height: auto; }
+.checkin-qr-expired { color: #b45309; text-align: center; font-size: 13px; font-weight: 800; line-height: 1.6; }
+.checkin-challenge-card .eyebrow { margin-bottom: 7px; }
+.checkin-challenge-card strong { color: #173466; font-size: 14px; }
+.checkin-challenge-card p:last-child { max-width: 380px; margin: 8px 0 0; color: #64748b; font-size: 12px; line-height: 1.6; }
 .access-page { min-height: calc(100vh - 68px); display: grid; place-items: center; padding: 24px; }
 .access-panel { width: min(520px,100%); }
 .access-panel h1 { margin: 4px 0 10px; }
@@ -338,7 +345,9 @@ th { color: #64748b; font-size: 12px; text-transform: uppercase; }
   .admin-entity-row .entity-state { margin-left: 50px; }
   .admin-entity-row .row-actions { margin-left: auto; }
   .session-list-panel .admin-entity-row { flex-wrap: wrap; }
-  .session-list-panel .row-actions { width: 100%; justify-content: flex-end; }
+  .session-list-panel .row-actions { width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+  .checkin-challenge-card { align-items: flex-start; flex-direction: column; gap: 13px; margin-left: 0; padding: 13px; }
+  .checkin-qr-frame { width: min(210px,100%); align-self: center; }
   .report-shell { padding: 15px; gap: 14px; }
   .report-summary { align-items: flex-start; flex-direction: column; }
   .report-filter-grid { grid-template-columns: 1fr; padding: 12px; }

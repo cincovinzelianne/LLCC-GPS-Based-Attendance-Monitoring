@@ -99,7 +99,7 @@ Attendance writes are validated by the database RPC. The browser's location read
    npx supabase db push
    ```
 
-   Review the migration list and apply it to a staging project before production. Files in `supabase/migrations/` are applied in timestamp order. They create and update the database schema, security policies, attendance function, report view, and profile data.
+   Review the migration list and apply it to a staging project before production. Files in `supabase/migrations/` are applied in timestamp order. They create and update the database schema, security policies, attendance function, report view, and profile data. The latest check-in security migration creates a two-minute venue challenge and makes it mandatory for the attendance RPC.
 
 5. Start the development server:
 
@@ -142,10 +142,11 @@ Only promote trusted accounts. Admin operations are protected by database polici
 1. Open **Create account** and provide your name, student ID, year, department, section, official LLCC email, and a password of at least 8 characters.
 2. Complete any email confirmation required by the Supabase project, then sign in.
 3. On the dashboard, choose an attendance session. Check its venue, scheduled time, and status.
-4. Allow the browser to access your location. On the check-in page, compare the live GPS marker with the venue marker and radius.
-5. If GPS is unavailable or inaccurate, enable precise location access, move to an area with a clearer GPS signal, and refresh the location.
-6. When the session is active, your location is within the allowed boundary, and the GPS accuracy is sufficient, select **Mark Attendance**.
-7. Open **Attendance history** to review the saved status and check-in details.
+4. On the check-in page, scan the current session QR code displayed by the administrator with your phone camera. The link opens the session with a short-lived check-in challenge.
+5. Allow the browser to access your location and compare the live GPS marker with the venue marker and radius.
+6. If GPS is unavailable or inaccurate, enable precise location access, move to an area with a clearer GPS signal, and refresh the location.
+7. When the session is active, the QR challenge is current, your location is within the allowed boundary, and GPS accuracy is sufficient, select **Mark Attendance**. The QR challenge expires after two minutes; scan the refreshed code if it expires.
+8. Open **Attendance history** to review the saved status and check-in details.
 
 Attendance is accepted only during the session's configured time window. The location check also accounts for the device's reported GPS accuracy; a point that appears inside the radius may still be rejected if its uncertainty extends outside the boundary.
 
@@ -154,7 +155,7 @@ Attendance is accepted only during the session's configured time window. The loc
 1. Sign in with an administrator account and open **Admin console**.
 2. In **Venues**, create a venue. Search for a place or select the map location, then set the radius in meters. Review the pin and coordinates before saving.
 3. In **Sessions**, choose a title, venue, start time, end time, and optional **Late after** time. Make sure the session is active when it should accept attendance.
-4. Students can select the session from their dashboard and check in during its time window.
+4. While the session is active and its attendance window is open, select **Check-in QR** in **Sessions** and display the code for students. Refresh it when it expires; each code is valid for two minutes.
 5. In **Reports**, choose an overall, department, or section view, and optionally filter by session or status. Select **Export CSV** to download the matching results.
 
 If a venue is assigned to a session, reassign that session before deleting the venue. The database prevents deleting a referenced venue.
@@ -193,7 +194,8 @@ When deploying, provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as buil
 
 - Supabase Auth identifies users; RLS policies restrict access to protected data.
 - Attendance is written through the `mark_attendance` database RPC, not by inserting directly from the browser.
-- The database checks the session time window, current session venue, allowed radius, and GPS accuracy.
+- The database checks the session time window, a short-lived venue QR challenge, current session venue, allowed radius, and GPS accuracy.
+- Browser GPS coordinates are still client-reported and cannot be treated as tamper-proof. The short-lived QR challenge blocks direct check-ins without a current venue code, but an active QR can still be relayed; stronger assurance requires supervised on-site verification or dedicated proximity hardware.
 - Student location is requested for attendance check-in; the admin venue map may request the device location to center the map. Do not share or commit `.env.local` or service-role credentials.
 
 ## Troubleshooting
@@ -204,6 +206,7 @@ When deploying, provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as buil
 | Student cannot sign up | Use an `@llcc.edu.ph` email, complete required fields, and use a password with at least 8 characters. |
 | No sessions appear | Ask an administrator to create a session and ensure it is active. |
 | GPS is unavailable or inaccurate | Allow location access, enable precise location, use HTTPS outside localhost, and refresh GPS in an open area. |
+| Check-in QR is expired or invalid | Ask the administrator to refresh the session QR code, then scan the current code again. |
 | Check-in is outside the geofence | Confirm the correct venue and radius with the administrator; GPS accuracy is included in verification. |
 | A venue cannot be deleted | Check which sessions still use it and reassign those sessions first. |
 | A direct link returns a 404 after deployment | Configure the host to rewrite application routes to `/index.html`; Render is configured in `render.yaml`. |

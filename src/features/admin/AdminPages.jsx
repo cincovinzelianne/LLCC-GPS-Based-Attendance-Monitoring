@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import Papa from 'papaparse';
+import { QRCodeSVG } from 'qrcode.react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../app/AuthContext';
 import llccLogo from '../../assets/llcc.jpg';
@@ -306,6 +307,9 @@ export function SessionsPage() {
   const [form, setForm] = useState({ title: '', venue_id: '', starts_at: '', ends_at: '', late_after: '', is_active: true });
   const [message, setMessage] = useState('');
   const [editingId, setEditingId] = useState(null);
+  const [challenge, setChallenge] = useState(null);
+  const [challengeNow, setChallengeNow] = useState(Date.now());
+  const [challengeLoading, setChallengeLoading] = useState('');
   async function load() {
     const [venueResult, sessionResult] = await Promise.all([
       supabase.from('venues').select('id,name,radius_m,lat,lng').order('name'),
@@ -315,6 +319,28 @@ export function SessionsPage() {
     setSessions(sessionResult.data || []);
   }
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const timer = window.setInterval(() => setChallengeNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  async function issueChallenge(session) {
+    setChallengeLoading(session.id);
+    setMessage('');
+    const { data, error } = await supabase.rpc('issue_attendance_challenge', { p_session_id: session.id });
+    setChallengeLoading('');
+    if (error) {
+      setMessage(error.message.includes('SESSION_NOT_OPEN')
+        ? 'Check-in QR codes can only be generated while the session is open.'
+        : error.message);
+      return;
+    }
+    if (!data?.token || !data?.expires_at) {
+      setMessage('The server did not return a valid check-in challenge. Please try again.');
+      return;
+    }
+    setChallenge({ sessionId: session.id, token: data.token, expiresAt: data.expires_at });
+    setChallengeNow(Date.now());
+  }
   async function save(event) {
     event.preventDefault();
     if (new Date(form.ends_at) <= new Date(form.starts_at)) return setMessage('End time must be after start time.');
@@ -385,7 +411,52 @@ export function SessionsPage() {
         <button className="primary" type="submit">{editingId ? 'Save changes' : 'Create session'}</button>
         {editingId && <button className="secondary" type="button" onClick={cancelEdit}>Cancel editing</button>}
       </form>
-      <div className="panel admin-list-panel session-list-panel"><div className="admin-list-heading"><div><p className="eyebrow">All attendance windows</p><h2>Sessions</h2></div><span>{sessions.length} total</span></div>{sessions.length === 0 ? <div className="admin-empty compact"><strong>No sessions scheduled</strong><p>Create a session to open an attendance window.</p></div> : sessions.map((session) => <div className="list-row admin-entity-row" key={session.id}><span className={`entity-mark ${session.is_active ? 'active' : ''}`}><KpiIcon name="sessions" /></span><div className="entity-copy"><strong>{session.title}</strong><p>{session.venues?.name || 'Venue unavailable'} · {session.venues?.radius_m ?? '—'} m geofence · {new Date(session.starts_at).toLocaleString()} – {new Date(session.ends_at).toLocaleString()}</p></div><span className={`entity-state ${session.is_active ? 'active' : ''}`}>{session.is_active ? 'Active' : 'Paused'}</span><div className="row-actions"><button className="secondary" type="button" onClick={() => edit(session)}>Edit</button><button className="secondary" type="button" onClick={() => toggle(session)}>{session.is_active ? 'Deactivate' : 'Activate'}</button><button className="danger" type="button" onClick={() => remove(session.id)}>Delete</button></div></div>)}</div>
+      <div className="panel admin-list-panel session-list-panel">
+        <div className="admin-list-heading"><div><p className="eyebrow">All attendance windows</p><h2>Sessions</h2></div><span>{sessions.length} total</span></div>
+        {sessions.length === 0 ? (
+          <div className="admin-empty compact"><strong>No sessions scheduled</strong><p>Create a session to open an attendance window.</p></div>
+        ) : sessions.map((session) => {
+          const currentChallenge = challenge?.sessionId === session.id ? challenge : null;
+          const remainingSeconds = currentChallenge
+            ? Math.max(0, Math.ceil((new Date(currentChallenge.expiresAt).getTime() - challengeNow) / 1000))
+            : 0;
+          const challengeUrl = currentChallenge
+            ? new URL(`/attend/${session.id}`, window.location.origin)
+            : null;
+          if (challengeUrl) challengeUrl.hash = new URLSearchParams({ challenge: currentChallenge.token }).toString();
+          return (
+            <div className="session-challenge-entry" key={session.id}>
+              <div className="list-row admin-entity-row">
+                <span className={`entity-mark ${session.is_active ? 'active' : ''}`}><KpiIcon name="sessions" /></span>
+                <div className="entity-copy"><strong>{session.title}</strong><p>{session.venues?.name || 'Venue unavailable'} · {session.venues?.radius_m ?? '—'} m geofence · {new Date(session.starts_at).toLocaleString()} – {new Date(session.ends_at).toLocaleString()}</p></div>
+                <span className={`entity-state ${session.is_active ? 'active' : ''}`}>{session.is_active ? 'Active' : 'Paused'}</span>
+                <div className="row-actions">
+                  <button className="secondary" type="button" onClick={() => issueChallenge(session)} disabled={!session.is_active || challengeLoading === session.id}>
+                    {challengeLoading === session.id ? 'Generating...' : currentChallenge ? 'Refresh QR' : 'Check-in QR'}
+                  </button>
+                  <button className="secondary" type="button" onClick={() => edit(session)}>Edit</button>
+                  <button className="secondary" type="button" onClick={() => toggle(session)}>{session.is_active ? 'Deactivate' : 'Activate'}</button>
+                  <button className="danger" type="button" onClick={() => remove(session.id)}>Delete</button>
+                </div>
+              </div>
+              {currentChallenge && (
+                <div className="checkin-challenge-card">
+                  <div className="checkin-qr-frame">
+                    {remainingSeconds > 0
+                      ? <QRCodeSVG value={challengeUrl.toString()} size={188} level="M" includeMargin title={`Check-in QR for ${session.title}`} />
+                      : <p className="checkin-qr-expired">QR expired<br />Generate a new one</p>}
+                  </div>
+                  <div>
+                    <p className="eyebrow">Short-lived venue challenge</p>
+                    <strong>{remainingSeconds > 0 ? `Expires in ${remainingSeconds} sec` : 'QR challenge expired'}</strong>
+                    <p>Students scan this code with their phone camera while the attendance window is open. It expires after two minutes.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -617,7 +688,7 @@ export function ReportsPage() {
         Status: formatAttendanceStatus(row.status),
         Date: new Date(row.created_at).toLocaleDateString(),
         'Marked time': new Date(row.created_at).toLocaleTimeString(),
-      })));
+      })), { escapeFormulae: true });
       const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
       const link = document.createElement('a');
       link.href = url;

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../app/AuthContext';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -12,12 +12,21 @@ const MapPicker = lazy(() => import('../../components/MapPicker'));
 export default function AttendancePage() {
   const { sessionId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const challengeFromUrl = new URLSearchParams(location.hash.slice(1)).get('challenge');
+  const [challengeToken, setChallengeToken] = useState(challengeFromUrl || '');
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
   const [now, setNow] = useState(Date.now());
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const { pos, getCurrent, error: geoError, refresh, refreshing } = useGeolocation();
+
+  useEffect(() => {
+    if (!challengeFromUrl) return;
+    setChallengeToken(challengeFromUrl);
+    navigate(location.pathname, { replace: true });
+  }, [challengeFromUrl, location.pathname, navigate]);
 
   const sessionQuery = useQuery({
     queryKey: ['attendance-session', sessionId, user?.id],
@@ -62,11 +71,12 @@ export default function AttendancePage() {
   const positionFresh = pos != null && now - pos.timestamp <= 15000;
   const gpsAgeSeconds = pos == null ? null : Math.max(0, Math.floor((now - pos.timestamp) / 1000));
   const timeOk = now >= new Date(session.starts_at).getTime() && now <= new Date(session.ends_at).getTime();
-  const canMark = locationVerified && positionFresh && timeOk && session.is_active && !attendanceRecord && !dataError;
+  const canMark = Boolean(challengeToken) && locationVerified && positionFresh && timeOk && session.is_active && !attendanceRecord && !dataError;
   const locationStatusTone = !positionFresh ? 'warning-text' : locationVerified ? 'success-text' : insideRadius ? 'warning-text' : 'danger-text';
 
   async function mark() {
     if (attendanceRecord) return setMessage('Attendance has already been marked for this session.');
+    if (!challengeToken) return setMessage('Scan the current check-in QR code shown by the administrator.');
     if (!session.is_active || !timeOk) return setMessage('Attendance is not open for this session.');
     const current = getCurrent();
     if (!current) return setMessage('Getting a GPS fix. Try again when the location marker appears.');
@@ -87,6 +97,7 @@ export default function AttendancePage() {
       p_lat: current.lat,
       p_lng: current.lng,
       p_accuracy: current.accuracy,
+      p_challenge_token: challengeToken,
     });
     setSubmitting(false);
     if (error) setMessage(attendanceError(error));
@@ -134,7 +145,7 @@ export default function AttendancePage() {
           <p className="student-map-caption">Blue pin: saved venue center · Blue ring: allowed radius ({venue.radius_m} m) · Green dot: your live GPS fix · Orange ring: GPS uncertainty.</p>
         </section>
         <aside className="location-panel student-location-panel">
-          <p className="eyebrow">Step 01 · Verify location</p>
+          <p className="eyebrow">Step 02 · Verify location</p>
           <h2>Your GPS status</h2>
           {!pos ? <p className="status waiting">{geoMessage}</p> : (
             <>
@@ -168,6 +179,8 @@ export default function AttendancePage() {
           {!session.is_active && <p className="alert error">This session has been paused by the administrator.</p>}
           {!timeOk && <p className="alert error">Attendance is not open right now.</p>}
           {attendanceRecord && <p className="alert success">Attendance is already marked{attendanceRecord.status ? ` as ${attendanceRecord.status}` : ''}.</p>}
+          {!attendanceRecord && !challengeToken && <p className="alert warning">Step 01 · Scan the current session QR code from your instructor to unlock check-in.</p>}
+          {!attendanceRecord && challengeToken && <p className="alert success">Step 01 · Venue challenge received. Confirm your live GPS before marking attendance.</p>}
           {message && <p className={`alert ${message.startsWith('Attendance marked') ? 'success' : 'error'}`}>{message}</p>}
           <button className="secondary refresh-location" type="button" onClick={refresh} disabled={refreshing}>
             {refreshing ? 'Refreshing GPS...' : 'Refresh GPS location'}
