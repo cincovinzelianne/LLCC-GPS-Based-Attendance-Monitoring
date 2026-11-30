@@ -228,65 +228,209 @@ export function SessionsPage() {
 
 export function ReportsPage() {
   const [sessions, setSessions] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [departmentSections, setDepartmentSections] = useState([]);
+  const [scope, setScope] = useState('overall');
+  const [department, setDepartment] = useState('');
+  const [section, setSection] = useState('');
   const [sessionId, setSessionId] = useState('');
   const [rows, setRows] = useState([]);
+  const [count, setCount] = useState(0);
   const [page, setPage] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [realtimeStatus, setRealtimeStatus] = useState('Connecting live updates...');
   const pageSize = 25;
+
   useEffect(() => {
-    supabase.from('sessions').select('id,title,venues(name)').order('starts_at', { ascending: false }).then(({ data }) => setSessions(data || []));
+    let active = true;
+    Promise.all([
+      supabase.from('sessions').select('id,title,venues(name)').order('starts_at', { ascending: false }),
+      supabase.from('profiles').select('college_department,section').limit(1000),
+    ]).then(([sessionResult, profileResult]) => {
+      if (!active) return;
+      const failure = sessionResult.error || profileResult.error;
+      if (failure) {
+        setError(failure.message);
+        return;
+      }
+      setSessions(sessionResult.data || []);
+      const profileRows = profileResult.data || [];
+      setDepartments([...new Set(profileRows.map((profile) => profile.college_department).filter(Boolean))].sort());
+      setDepartmentSections([...new Map(profileRows
+        .filter((profile) => profile.college_department && profile.section)
+        .map((profile) => [`${profile.college_department}\u0000${profile.section}`, {
+          department: profile.college_department,
+          section: profile.section,
+        }])).values()]);
+    }).catch((loadError) => {
+      if (active) setError(loadError.message || 'Could not load report filters.');
+    });
+    return () => { active = false; };
   }, []);
+
   useEffect(() => {
-    if (!sessionId) { setRows([]); return; }
+    if (!supabase) {
+      setError('Supabase environment variables are not configured.');
+      setLoading(false);
+      return;
+    }
+
+    let active = true;
     const from = page * pageSize;
-    supabase
-      .from('attendance')
-      .select('id,user_id,status,lat,lng,accuracy_m,distance_m,created_at')
-      .eq('session_id', sessionId)
-      .order('created_at', { ascending: false })
-      .range(from, from + pageSize - 1)
-      .then(async ({ data }) => {
-        const attendanceRows = data || [];
-        const userIds = [...new Set(attendanceRows.map((row) => row.user_id).filter(Boolean))];
-        let profileById = {};
-        if (userIds.length) {
-          const { data: profiles } = await supabase.from('profiles').select('id,full_name,student_id,last_name,first_name,middle_name,year,college_department,section').in('id', userIds);
-          profileById = Object.fromEntries((profiles || []).map((profile) => [profile.id, profile]));
-        }
-        setRows(attendanceRows.map((row) => ({ ...row, profiles: profileById[row.user_id] || null })));
+    async function loadRows() {
+      setLoading(true);
+      setError('');
+      if (scope !== 'overall' && !department) {
+        setRows([]);
+        setCount(0);
+        setLoading(false);
+        return;
+      }
+      let query = supabase.from('admin_attendance_report').select('*', { count: 'exact' });
+      if (sessionId) query = query.eq('session_id', sessionId);
+      if (scope !== 'overall' && department) query = query.eq('department', department);
+      if (scope === 'section' && section) query = query.eq('section', section);
+      const { data, count: total, error: queryError } = await query
+        .order('created_at', { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (!active) return;
+      if (queryError) {
+        setRows([]);
+        setCount(0);
+        setError(queryError.message);
+      } else {
+        setRows(data || []);
+        setCount(total || 0);
+      }
+      setLoading(false);
+    }
+    loadRows().catch((loadError) => {
+      if (active) {
+        setError(loadError.message || 'Could not load attendance report.');
+        setLoading(false);
+      }
+    });
+    return () => { active = false; };
+  }, [sessionId, scope, department, section, page, pageSize, refreshKey]);
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+    const channel = supabase.channel('admin-attendance-report')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'attendance' }, () => {
+        setRefreshKey((key) => key + 1);
+      })
+      .subscribe((status) => {
+        setRealtimeStatus(status === 'SUBSCRIBED'
+          ? 'Live updates on'
+          : status === 'CHANNEL_ERROR' || status === 'TIMED_OUT'
+            ? 'Auto-refreshing every 30 seconds'
+            : 'Connecting live updates...');
       });
-  }, [sessionId, page]);
-  function exportCsv() {
-    const selected = sessions.find((session) => session.id === sessionId);
-    const csv = Papa.unparse(rows.map((row) => ({
-      session: selected?.title || '',
-      venue: selected?.venues?.name || '',
-      name: row.profiles?.full_name || '',
-      student_id: row.profiles?.student_id || '',
-      last_name: row.profiles?.last_name || '',
-      first_name: row.profiles?.first_name || '',
-      middle_name: row.profiles?.middle_name || '',
-      year: row.profiles?.year || '',
-      college_department: row.profiles?.college_department || '',
-      section: row.profiles?.section || '',
-      status: row.status,
-      lat: row.lat,
-      lng: row.lng,
-      accuracy_m: row.accuracy_m,
-      distance_m: row.distance_m,
-      created_at: row.created_at,
-    })));
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `attendance-${sessionId || 'report'}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const refreshTimer = window.setInterval(() => setRefreshKey((key) => key + 1), 30000);
+    return () => {
+      window.clearInterval(refreshTimer);
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const filteredSections = [...new Set(departmentSections
+    .filter((item) => item.department === department)
+    .map((item) => item.section))].sort();
+
+  function reportQuery() {
+    let query = supabase.from('admin_attendance_report').select('*');
+    if (sessionId) query = query.eq('session_id', sessionId);
+    if (scope !== 'overall' && department) query = query.eq('department', department);
+    if (scope === 'section' && section) query = query.eq('section', section);
+    return query;
   }
+
+  async function exportCsv() {
+    try {
+      const exportRows = [];
+      for (let from = 0; from < count; from += 1000) {
+        const { data, error: exportError } = await reportQuery()
+          .order('created_at', { ascending: false })
+          .range(from, from + 999);
+        if (exportError) throw exportError;
+        exportRows.push(...(data || []));
+      }
+      const csv = Papa.unparse(exportRows.map((row) => ({
+        'Last name': row.last_name || '',
+        'First name': row.first_name || '',
+        'Middle initial': getMiddleInitial(row.middle_name),
+        'Student ID': row.student_id || '',
+        Year: row.year || '',
+        Department: row.department || '',
+        Section: row.section || '',
+        Date: new Date(row.created_at).toLocaleDateString(),
+        'Marked time': new Date(row.created_at).toLocaleTimeString(),
+      })));
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `attendance-${scope}${department ? `-${department}` : ''}${section ? `-${section}` : ''}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (exportError) {
+      setError(exportError.message || 'Could not export attendance report.');
+    }
+  }
+
+  const firstRecord = count === 0 ? 0 : page * pageSize + 1;
+  const lastRecord = Math.min((page + 1) * pageSize, count);
+
   return (
-    <div className="panel">
-      <div className="report-controls"><label>Session<select value={sessionId} onChange={(e) => { setSessionId(e.target.value); setPage(0); }}><option value="">Select session</option>{sessions.map((session) => <option key={session.id} value={session.id}>{session.title}</option>)}</select></label><button className="primary" onClick={exportCsv} disabled={!sessionId || rows.length === 0}>Export CSV</button></div>
-      <div className="table-wrap"><table><thead><tr><th>Name</th><th>Student ID</th><th>Status</th><th>Distance</th><th>Accuracy</th><th>Marked</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.profiles?.full_name}</td><td>{row.profiles?.student_id || '-'}</td><td><span className="badge">{row.status}</span></td><td>{Math.round(row.distance_m)} m</td><td>{row.accuracy_m == null ? '-' : `${Math.round(row.accuracy_m)} m`}</td><td>{new Date(row.created_at).toLocaleString()}</td></tr>)}</tbody></table>{sessionId && rows.length === 0 && <div className="empty-state">No attendance records for this session.</div>}</div>
-      {sessionId && <div className="pagination"><button className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page + 1}</span><button className="secondary" disabled={rows.length < pageSize} onClick={() => setPage(page + 1)}>Next</button></div>}
-    </div>
+    <section className="panel report-shell">
+      <div className="report-header">
+        <div><p className="eyebrow">Attendance insights</p><h2>Student attendance report</h2><p className="muted">Filter records by department or section and export the selected results.</p></div>
+        <button className="primary export-button" onClick={exportCsv} disabled={loading || count === 0}>Export CSV</button>
+      </div>
+      <div className="report-summary">
+        <div><span className="report-count-label">Matching records</span><strong aria-live="polite">{loading ? '…' : count.toLocaleString()}</strong></div>
+        <span className="live-indicator"><i />{realtimeStatus}</span>
+      </div>
+      <div className="report-filter-grid">
+        <label>View by<select value={scope} onChange={(event) => { setScope(event.target.value); setDepartment(''); setSection(''); setPage(0); }}>
+          <option value="overall">Overall</option><option value="department">Department</option><option value="section">Section</option>
+        </select></label>
+        {scope !== 'overall' && <label>Department<select value={department} onChange={(event) => { setDepartment(event.target.value); setSection(''); setPage(0); }}>
+          <option value="">Select department</option>{departments.map((value) => <option key={value} value={value}>{value}</option>)}
+        </select></label>}
+        {scope === 'section' && <label>Section<select value={section} onChange={(event) => { setSection(event.target.value); setPage(0); }} disabled={!department}>
+          <option value="">All sections</option>{filteredSections.map((value) => <option key={value} value={value}>{value}</option>)}
+        </select></label>}
+        <label>Session<select value={sessionId} onChange={(event) => { setSessionId(event.target.value); setPage(0); }}>
+          <option value="">All sessions</option>{sessions.map((session) => <option key={session.id} value={session.id}>{session.title} · {session.venues?.name || 'Venue'}</option>)}
+        </select></label>
+      </div>
+      {error && <p className="alert error report-error">{error}</p>}
+      <div className="table-wrap report-table-wrap">
+        <table className="report-table"><thead><tr><th>Last name</th><th>First name</th><th>Middle initial</th><th>Student ID</th><th>Year</th><th>Department</th><th>Section</th><th>Date</th><th>Marked time</th></tr></thead>
+          <tbody>{rows.map((row) => (
+            <tr key={row.attendance_id}>
+              <td>{row.last_name || '-'}</td><td>{row.first_name || '-'}</td><td>{getMiddleInitial(row.middle_name)}</td>
+              <td>{row.student_id || '-'}</td><td>{row.year || '-'}</td><td>{row.department || '-'}</td><td>{row.section || '-'}</td>
+              <td>{new Date(row.created_at).toLocaleDateString()}</td><td>{new Date(row.created_at).toLocaleTimeString()}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {!loading && rows.length === 0 && <div className="empty-state">No attendance records match these filters.</div>}
+        {loading && <div className="report-loading">Updating attendance report…</div>}
+      </div>
+      <div className="pagination report-pagination">
+        <span className="report-range">Showing {firstRecord}–{lastRecord} of {count.toLocaleString()}</span>
+        <button className="secondary" disabled={page === 0 || loading} onClick={() => setPage(page - 1)}>Previous</button>
+        <span>Page {page + 1}</span>
+        <button className="secondary" disabled={lastRecord >= count || loading} onClick={() => setPage(page + 1)}>Next</button>
+      </div>
+    </section>
   );
+}
+
+function getMiddleInitial(value) {
+  const initial = Array.from(value?.trim() || '')[0];
+  return initial ? `${initial.toLocaleUpperCase()}.` : '-';
 }

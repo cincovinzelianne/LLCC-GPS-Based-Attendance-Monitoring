@@ -23,9 +23,11 @@ export default function App() {
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route element={<ProtectedRoute />}>
               <Route element={<Layout />}>
-                <Route path="/" element={<Dashboard />} />
-                <Route path="/attend/:sessionId" element={<AttendancePage />} />
-                <Route path="/history" element={<History />} />
+                <Route element={<ProtectedRoute userOnly />}>
+                  <Route path="/" element={<Dashboard />} />
+                  <Route path="/attend/:sessionId" element={<AttendancePage />} />
+                  <Route path="/history" element={<History />} />
+                </Route>
                 <Route element={<ProtectedRoute admin />}>
                   <Route path="/admin" element={<AdminLayout />}>
                     <Route index element={<AdminOverview />} />

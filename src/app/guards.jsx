@@ -1,11 +1,12 @@
 import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
 
-export function ProtectedRoute({ admin = false }) {
+export function ProtectedRoute({ admin = false, userOnly = false }) {
   const { user, profile, profileError, loading } = useAuth();
   const location = useLocation();
   if (loading) return <div className="page-status">Loading...</div>;
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
+  if (userOnly && profile?.role === 'admin') return <Navigate to="/admin" replace />;
   if (admin && profile?.role !== 'admin') {
     return (
       <main className="access-page">

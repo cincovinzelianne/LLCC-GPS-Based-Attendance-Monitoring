@@ -15,9 +15,12 @@ export default function Layout() {
       <header className="topbar">
         <NavLink className="brand" to="/"><img src={llccLogo} alt="" />GPS Attendance</NavLink>
         <nav>
-          <NavLink to="/">Dashboard</NavLink>
-          <NavLink to="/history">History</NavLink>
-          {profile?.role === 'admin' && <NavLink to="/admin">Admin</NavLink>}
+          {profile?.role === 'admin'
+            ? <NavLink to="/admin">Admin console</NavLink>
+            : <>
+                <NavLink to="/">Dashboard</NavLink>
+                <NavLink to="/history">History</NavLink>
+              </>}
           <button className="link-button" onClick={logout}>Log out</button>
         </nav>
       </header>
