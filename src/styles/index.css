@@ -375,6 +375,10 @@ th { color: #64748b; font-size: 12px; text-transform: uppercase; }
   .signup-footer .primary { min-width: 0; min-height: 38px; padding: 8px 12px; }
   .signup-footer .auth-links { margin: 0; white-space: nowrap; }
 }
+@media (max-width: 600px) {
+  .signup-form { grid-template-columns: minmax(0,1fr); }
+  .signup-form > label { grid-column: 1/-1; grid-row: auto; }
+}
 
 .student-shell .topbar { border-bottom: 2px solid rgba(242,163,35,.82); background: linear-gradient(105deg,#071d49,#0d2f70 58%,#09275e); }
 .student-shell .topbar nav a { transition: color .16s ease; }
