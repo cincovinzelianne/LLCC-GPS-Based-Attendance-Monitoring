@@ -379,6 +379,19 @@ th { color: #64748b; font-size: 12px; text-transform: uppercase; }
   .signup-form { grid-template-columns: minmax(0,1fr); }
   .signup-form > label { grid-column: 1/-1; grid-row: auto; }
 }
+@media (pointer: coarse) {
+  .auth-layout { align-items: start; padding: 14px; }
+  .auth-card { width: min(620px,100%); min-height: 0; max-height: calc(100dvh - 28px); grid-template-columns: minmax(0,1fr); overflow-y: auto; border-radius: 20px; }
+  .auth-brand { min-height: 76px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; padding: 12px 22px; }
+  .auth-brand::after { display: none; }
+  .auth-logo-frame { width: 52px; height: 52px; flex: 0 0 52px; margin: 0; border-width: 2px; border-radius: 12px; }
+  .auth-logo-frame img { border-radius: 10px; }
+  .auth-brand-kicker { margin: 0; font-size: 10px; letter-spacing: .12em; }
+  .auth-brand h2, .auth-brand-copy, .auth-brand-rule, .auth-brand small { display: none; }
+  .auth-content { padding: 28px clamp(20px,6vw,38px); }
+  .signup-form { grid-template-columns: minmax(0,1fr); }
+  .signup-form > label { grid-column: 1/-1; grid-row: auto; }
+}
 
 .student-shell .topbar { border-bottom: 2px solid rgba(242,163,35,.82); background: linear-gradient(105deg,#071d49,#0d2f70 58%,#09275e); }
 .student-shell .topbar nav a { transition: color .16s ease; }
