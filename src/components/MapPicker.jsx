@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Circle, Marker, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Circle, CircleMarker, Marker, Pane, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -136,18 +136,28 @@ function LocationSearch({ onPick }) {
   );
 }
 
-function MapCenterUpdater({ lat, lng }) {
+function MapCenterUpdater({ lat, lng, gpsPosition }) {
   const map = useMap();
   useEffect(() => {
     if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      map.setView([lat, lng], Math.max(map.getZoom(), 17), { animate: true });
+      if (Number.isFinite(gpsPosition?.lat) && Number.isFinite(gpsPosition?.lng)) {
+        const venuePosition = L.latLng(lat, lng);
+        const currentPosition = L.latLng(gpsPosition.lat, gpsPosition.lng);
+        const bounds = map.getBounds();
+        if (!bounds.contains(venuePosition) || !bounds.contains(currentPosition)) {
+          map.fitBounds(L.latLngBounds(venuePosition, currentPosition).pad(0.25), { maxZoom: 17, animate: true });
+        }
+      } else {
+        map.setView([lat, lng], Math.max(map.getZoom(), 17), { animate: true });
+      }
     }
-  }, [lat, lng, map]);
+  }, [lat, lng, gpsPosition, map]);
   return null;
 }
 
-export default function MapPicker({ lat, lng, radius = 100, onPick, accuracy, searchable = false }) {
+export default function MapPicker({ lat, lng, radius = 100, onPick, accuracy, searchable = false, gpsPosition, venueLabel = 'Venue location' }) {
   const hasPosition = Number.isFinite(lat) && Number.isFinite(lng);
+  const hasGpsPosition = Number.isFinite(gpsPosition?.lat) && Number.isFinite(gpsPosition?.lng);
   const center = useMemo(() => [lat ?? 14.5995, lng ?? 120.9842], [lat, lng]);
   useEffect(() => {
     L.Marker.prototype.options.icon = defaultIcon;
@@ -159,13 +169,25 @@ export default function MapPicker({ lat, lng, radius = 100, onPick, accuracy, se
         maxZoom={19}
         attribution="&copy; OpenStreetMap contributors &middot; tiles by OpenStreetMap Deutschland"
       />
-      <MapCenterUpdater lat={lat} lng={lng} />
+      <MapCenterUpdater lat={lat} lng={lng} gpsPosition={gpsPosition} />
       {searchable && <LocationSearch onPick={onPick} />}
       {hasPosition && (
         <>
-          <Marker position={[lat, lng]} />
+          <Marker position={[lat, lng]} title={venueLabel}>
+            <Tooltip>{venueLabel}</Tooltip>
+          </Marker>
           <Circle center={[lat, lng]} radius={radius} pathOptions={{ color: '#2563eb', fillOpacity: 0.12 }} />
-          {accuracy != null && <Circle center={[lat, lng]} radius={accuracy} pathOptions={{ color: '#f97316', dashArray: '5' }} />}
+          {accuracy != null && !hasGpsPosition && <Circle center={[lat, lng]} radius={accuracy} pathOptions={{ color: '#f97316', dashArray: '5' }} />}
+        </>
+      )}
+      {hasGpsPosition && (
+        <>
+          <Circle center={[gpsPosition.lat, gpsPosition.lng]} radius={gpsPosition.accuracy} pathOptions={{ color: '#e98224', fillColor: '#f5ad55', fillOpacity: 0.16, dashArray: '5' }} />
+          <Pane name="gps-position-marker" style={{ zIndex: 625 }}>
+            <CircleMarker center={[gpsPosition.lat, gpsPosition.lng]} radius={7} pathOptions={{ color: '#fff', weight: 3, fillColor: '#159a65', fillOpacity: 1 }}>
+              <Tooltip direction="top">Your current GPS location</Tooltip>
+            </CircleMarker>
+          </Pane>
         </>
       )}
       <ClickPicker onPick={onPick} />

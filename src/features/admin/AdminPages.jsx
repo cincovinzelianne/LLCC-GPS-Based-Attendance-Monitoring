@@ -141,6 +141,7 @@ export function VenuesPage() {
   const [venues, setVenues] = useState([]);
   const [form, setForm] = useState({ name: '', lat: null, lng: null, radius_m: 100 });
   const [message, setMessage] = useState('');
+  const [deleteMessage, setDeleteMessage] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [locationAccuracy, setLocationAccuracy] = useState(null);
   const [locating, setLocating] = useState(false);
@@ -206,11 +207,28 @@ export function VenuesPage() {
     positionChosenByUser.current = previous?.positionChosenByUser ?? false;
   }
   async function remove(id) {
-    if (!window.confirm('Delete this venue?')) return;
+    setDeleteMessage('');
+    const venue = venues.find((item) => item.id === id);
+    const { data: linkedSessions, error: lookupError } = await supabase.from('sessions').select('title').eq('venue_id', id);
+    if (lookupError) {
+      setDeleteMessage(`Could not check whether ${venue?.name || 'this venue'} is in use: ${lookupError.message}`);
+      return;
+    }
+    if (linkedSessions.length > 0) {
+      const sessionNames = linkedSessions.map((session) => session.title).join(', ');
+      setDeleteMessage(`${venue?.name || 'This venue'} is still used by ${linkedSessions.length} session${linkedSessions.length === 1 ? '' : 's'}: ${sessionNames}. Reassign those sessions first; this protects their attendance history.`);
+      return;
+    }
+    if (!window.confirm(`Delete "${venue?.name || 'this venue'}"?`)) return;
     const { error } = await supabase.from('venues').delete().eq('id', id);
-    if (error) setMessage(error.message);
+    if (error) {
+      setDeleteMessage(error.code === '23503'
+        ? 'This venue became linked to a session before it could be deleted. Reassign that session first.'
+        : error.message);
+    }
     else {
       if (editingId === id) cancelEdit();
+      setDeleteMessage('');
       load();
     }
   }
@@ -263,6 +281,7 @@ export function VenuesPage() {
             {message}
           </p>
         )}
+        {deleteMessage && <div className="alert warning venue-delete-message"><p>{deleteMessage}</p><Link to="/admin/sessions">Manage sessions</Link></div>}
         <button className="primary" type="submit">{editingId ? 'Save changes' : 'Create venue'}</button>
         {editingId && <button className="secondary" type="button" onClick={cancelEdit}>Cancel editing</button>}
       </form>
@@ -286,8 +305,8 @@ export function SessionsPage() {
   const [editingId, setEditingId] = useState(null);
   async function load() {
     const [venueResult, sessionResult] = await Promise.all([
-      supabase.from('venues').select('id,name').order('name'),
-      supabase.from('sessions').select('*,venues(name)').order('starts_at', { ascending: false }),
+      supabase.from('venues').select('id,name,radius_m,lat,lng').order('name'),
+      supabase.from('sessions').select('*,venues(name,radius_m)').order('starts_at', { ascending: false }),
     ]);
     setVenues(venueResult.data || []);
     setSessions(sessionResult.data || []);
@@ -354,7 +373,7 @@ export function SessionsPage() {
       <form id="session-form" className="panel form-stack admin-form-panel" onSubmit={save}>
         <div className="admin-panel-heading"><span className="admin-panel-index">01</span><div><h2>{editingId ? 'Edit session' : 'Schedule a session'}</h2><p>{editingId ? 'Update this attendance window and save your changes.' : 'Set a venue, start and end time, and late threshold.'}</p></div></div>
         <label>Title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required /></label>
-        <label>Venue<select value={form.venue_id} onChange={(e) => setForm({ ...form, venue_id: e.target.value })} required><option value="">Select venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select></label>
+        <label>Venue<select value={form.venue_id} onChange={(e) => setForm({ ...form, venue_id: e.target.value })} required><option value="">Select venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name} · {venue.radius_m} m radius · {venue.lat.toFixed(5)}, {venue.lng.toFixed(5)}</option>)}</select></label>
         <label>Starts at<input type="datetime-local" value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} required /></label>
         <label>Ends at<input type="datetime-local" value={form.ends_at} onChange={(e) => setForm({ ...form, ends_at: e.target.value })} required /></label>
         <label>Late after (optional)<input type="datetime-local" value={form.late_after} onChange={(e) => setForm({ ...form, late_after: e.target.value })} /></label>
@@ -363,7 +382,7 @@ export function SessionsPage() {
         <button className="primary" type="submit">{editingId ? 'Save changes' : 'Create session'}</button>
         {editingId && <button className="secondary" type="button" onClick={cancelEdit}>Cancel editing</button>}
       </form>
-      <div className="panel admin-list-panel session-list-panel"><div className="admin-list-heading"><div><p className="eyebrow">All attendance windows</p><h2>Sessions</h2></div><span>{sessions.length} total</span></div>{sessions.length === 0 ? <div className="admin-empty compact"><strong>No sessions scheduled</strong><p>Create a session to open an attendance window.</p></div> : sessions.map((session) => <div className="list-row admin-entity-row" key={session.id}><span className={`entity-mark ${session.is_active ? 'active' : ''}`}><KpiIcon name="sessions" /></span><div className="entity-copy"><strong>{session.title}</strong><p>{session.venues?.name || 'Venue unavailable'} · {new Date(session.starts_at).toLocaleString()} – {new Date(session.ends_at).toLocaleString()}</p></div><span className={`entity-state ${session.is_active ? 'active' : ''}`}>{session.is_active ? 'Active' : 'Paused'}</span><div className="row-actions"><button className="secondary" type="button" onClick={() => edit(session)}>Edit</button><button className="secondary" type="button" onClick={() => toggle(session)}>{session.is_active ? 'Deactivate' : 'Activate'}</button><button className="danger" type="button" onClick={() => remove(session.id)}>Delete</button></div></div>)}</div>
+      <div className="panel admin-list-panel session-list-panel"><div className="admin-list-heading"><div><p className="eyebrow">All attendance windows</p><h2>Sessions</h2></div><span>{sessions.length} total</span></div>{sessions.length === 0 ? <div className="admin-empty compact"><strong>No sessions scheduled</strong><p>Create a session to open an attendance window.</p></div> : sessions.map((session) => <div className="list-row admin-entity-row" key={session.id}><span className={`entity-mark ${session.is_active ? 'active' : ''}`}><KpiIcon name="sessions" /></span><div className="entity-copy"><strong>{session.title}</strong><p>{session.venues?.name || 'Venue unavailable'} · {session.venues?.radius_m ?? '—'} m geofence · {new Date(session.starts_at).toLocaleString()} – {new Date(session.ends_at).toLocaleString()}</p></div><span className={`entity-state ${session.is_active ? 'active' : ''}`}>{session.is_active ? 'Active' : 'Paused'}</span><div className="row-actions"><button className="secondary" type="button" onClick={() => edit(session)}>Edit</button><button className="secondary" type="button" onClick={() => toggle(session)}>{session.is_active ? 'Deactivate' : 'Activate'}</button><button className="danger" type="button" onClick={() => remove(session.id)}>Delete</button></div></div>)}</div>
     </div>
   );
 }
