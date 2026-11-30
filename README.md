@@ -185,6 +185,8 @@ The attendance status is saved when a student checks in. If the administrator se
 
 The included [`render.yaml`](render.yaml) configures a Render static site, builds the Vite app, publishes `dist/`, and rewrites application routes to `index.html` for React Router SPA navigation.
 
+For Vercel, [`vercel.json`](vercel.json) rewrites direct route requests such as `/login` and `/signup` to `index.html`. This is required so refreshing or opening a React Router URL directly does not return a hosting-provider 404.
+
 When deploying, provide `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as build environment variables in the hosting provider. Configure the Supabase Auth site's allowed redirect URLs for the deployed domain, and use HTTPS so browser GPS permissions work. For other static hosts, configure an equivalent SPA fallback to `index.html`.
 
 ## Security and privacy
