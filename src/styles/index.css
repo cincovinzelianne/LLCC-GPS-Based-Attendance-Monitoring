@@ -32,8 +32,11 @@ main { min-height: calc(100vh - 68px); }
 .status-dot.live { background: #16a34a; box-shadow: 0 0 0 4px #dcfce7; }
 .muted { color: #64748b; font-size: 14px; }
 .empty-state { padding: 48px; text-align: center; color: #64748b; background: white; border: 1px dashed #cbd5e1; border-radius: 14px; }
-.auth-layout { min-height: 100vh; min-height: 100svh; display: grid; place-items: center; padding: 20px; background: radial-gradient(ellipse at 12% 18%,rgba(242,163,35,.12),transparent 30%),linear-gradient(135deg,#eaf0fb,#f7f9fd 54%,#e7edf8); }
-.auth-card { width: min(1120px,100%); min-width: 0; min-height: 590px; max-height: calc(100svh - 40px); display: grid; grid-template-columns: minmax(270px,.82fr) minmax(0,1.55fr); overflow: hidden; background: white; border: 1px solid rgba(255,255,255,.82); border-radius: 24px; box-shadow: 0 28px 80px rgba(9,39,94,.16),0 4px 16px rgba(9,39,94,.06); }
+.auth-layout { position: relative; isolation: isolate; overflow: hidden; min-height: 100vh; min-height: 100svh; display: grid; place-items: center; padding: 20px; background: radial-gradient(ellipse at 12% 18%,rgba(242,163,35,.17),transparent 30%),radial-gradient(ellipse at 88% 82%,rgba(18,59,135,.12),transparent 32%),radial-gradient(circle,rgba(18,59,135,.075) 1px,transparent 1.5px) 0 0/24px 24px,linear-gradient(135deg,#eaf0fb,#f7f9fd 54%,#e7edf8); }
+.auth-layout::before, .auth-layout::after { position: absolute; z-index: 0; aspect-ratio: 1; border: 1px solid rgba(18,59,135,.1); border-radius: 50%; pointer-events: none; content: ""; }
+.auth-layout::before { top: -190px; right: -155px; width: min(68vw,560px); box-shadow: 0 0 0 24px rgba(18,59,135,.035),0 0 0 52px rgba(18,59,135,.025),0 0 0 82px rgba(242,163,35,.045); }
+.auth-layout::after { bottom: -205px; left: -125px; width: min(56vw,440px); border-color: rgba(242,163,35,.2); background: radial-gradient(circle at 50% 50%,rgba(242,163,35,.2) 0 4px,transparent 5px),radial-gradient(circle at 50% 50%,transparent 0 42px,rgba(18,59,135,.08) 43px 44px,transparent 45px 78px,rgba(18,59,135,.06) 79px 80px,transparent 81px); box-shadow: 0 0 0 27px rgba(18,59,135,.025),0 0 0 58px rgba(18,59,135,.02); }
+.auth-card { position: relative; z-index: 1; width: min(1120px,100%); min-width: 0; min-height: 590px; max-height: calc(100svh - 40px); display: grid; grid-template-columns: minmax(270px,.82fr) minmax(0,1.55fr); overflow: hidden; background: white; border: 1px solid rgba(255,255,255,.82); border-radius: 24px; box-shadow: 0 28px 80px rgba(9,39,94,.16),0 4px 16px rgba(9,39,94,.06); }
 .auth-brand { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 44px; overflow: hidden; color: #fff; background: radial-gradient(circle at 100% 0,rgba(242,163,35,.2),transparent 34%),linear-gradient(150deg,#174796,#09275e 78%); }
 .auth-brand::after { position: absolute; right: -105px; bottom: -155px; width: 310px; height: 310px; border: 1px solid rgba(255,255,255,.14); border-radius: 50%; box-shadow: 0 0 0 26px rgba(255,255,255,.035),0 0 0 54px rgba(255,255,255,.025); content: ""; }
 .auth-logo-frame { width: 118px; height: 118px; display: grid; place-items: center; margin-bottom: 30px; border: 3px solid rgba(242,163,35,.92); border-radius: 20px; background: white; box-shadow: 0 12px 32px rgba(0,0,0,.2); }
@@ -396,7 +399,7 @@ th { color: #64748b; font-size: 12px; text-transform: uppercase; }
   .signup-form > label { grid-column: 1/-1; grid-row: auto; }
 }
 @media (pointer: coarse) {
-  .auth-layout { align-items: start; padding: 14px; }
+  .auth-layout { align-items: center; padding: 14px; }
   .auth-card { width: min(620px,100%); min-height: 0; max-height: calc(100dvh - 28px); grid-template-columns: minmax(0,1fr); overflow-y: auto; border-radius: 20px; }
   .auth-brand { min-height: 76px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 14px; padding: 12px 22px; }
   .auth-brand::after { display: none; }
