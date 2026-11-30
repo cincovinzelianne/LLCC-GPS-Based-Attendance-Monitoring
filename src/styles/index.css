@@ -291,6 +291,11 @@ th { color: #64748b; font-size: 12px; text-transform: uppercase; }
   .report-pagination { flex-wrap: wrap; }
 }
 @media (max-width: 520px) {
+  .topbar { display: grid; grid-template-columns: minmax(0,1fr); gap: 11px; padding: 12px 16px 0; }
+  .topbar nav { width: 100%; flex-wrap: nowrap; justify-content: space-between; gap: 4px; padding: 9px 0 10px; border-top: 1px solid rgba(255,255,255,.14); }
+  .topbar nav a, .topbar nav .link-button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 7px; border-radius: 8px; font-size: 12px; white-space: nowrap; }
+  .topbar nav a.active { background: rgba(255,255,255,.1); }
+  .topbar nav .link-button { font-size: 12px; }
   .admin-page { padding: 22px 14px 36px; }
   .admin-hero { gap: 18px; padding: 23px 20px; border-radius: 16px; }
   .admin-hero h1 { font-size: 30px; }
