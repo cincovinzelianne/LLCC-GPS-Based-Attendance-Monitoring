@@ -11,7 +11,7 @@ export default function Layout() {
     navigate('/login');
   }
   return (
-    <div className="app-shell">
+    <div className={`app-shell${profile?.role === 'admin' ? ' admin-shell' : ''}`}>
       <header className="topbar">
         <NavLink className="brand" to="/"><img src={llccLogo} alt="" />GPS Attendance</NavLink>
         <nav>

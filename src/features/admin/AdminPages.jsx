@@ -1,26 +1,46 @@
-import { useEffect, useState, lazy, Suspense } from 'react';
+import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import { Link, NavLink, Outlet } from 'react-router-dom';
 import Papa from 'papaparse';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../app/AuthContext';
+import llccLogo from '../../assets/llcc.jpg';
 
 const MapPicker = lazy(() => import('../../components/MapPicker'));
 
 export function AdminLayout() {
+  const today = new Date();
   return (
     <div className="page admin-page">
-      <div className="page-heading"><div><p className="eyebrow">Administration</p><h1>Admin console</h1></div></div>
-      <nav className="admin-tabs"><NavLink end to="/admin">Overview</NavLink><NavLink to="/admin/venues">Venues</NavLink><NavLink to="/admin/sessions">Sessions</NavLink><NavLink to="/admin/attendance">Reports</NavLink></nav>
+      <header className="admin-hero">
+        <div className="admin-hero-copy">
+          <p className="admin-hero-kicker">LLCC · Administrator workspace</p>
+          <h1>Admin console</h1>
+          <p>Manage campus attendance, venues, sessions, and student records from one place.</p>
+        </div>
+        <div className="admin-hero-meta">
+          <div className="admin-seal"><img src={llccLogo} alt="Lapu-Lapu City College seal" /></div>
+          <div><span>Today</span><strong>{today.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</strong><small>Attendance operations</small></div>
+        </div>
+        <span className="admin-hero-orbit admin-hero-orbit-one" />
+        <span className="admin-hero-orbit admin-hero-orbit-two" />
+      </header>
+      <nav className="admin-tabs" aria-label="Admin sections">
+        <NavLink end to="/admin"><span>01</span>Overview</NavLink>
+        <NavLink to="/admin/venues"><span>02</span>Venues</NavLink>
+        <NavLink to="/admin/sessions"><span>03</span>Sessions</NavLink>
+        <NavLink to="/admin/attendance"><span>04</span>Reports</NavLink>
+      </nav>
       <Outlet />
     </div>
   );
 }
 
 export function AdminOverview() {
-  const [summary, setSummary] = useState({ users: 0, venues: 0, sessions: 0, attendanceToday: 0 });
+  const [summary, setSummary] = useState({ users: 0, venues: 0, sessions: 0, attendanceToday: 0, openSessions: 0 });
   const [upcomingSessions, setUpcomingSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const currentTime = Date.now();
   useEffect(() => {
     if (!supabase) {
       setError('Supabase environment variables are not configured.');
@@ -32,14 +52,16 @@ export function AdminOverview() {
     todayStart.setHours(0, 0, 0, 0);
     const tomorrow = new Date(todayStart);
     tomorrow.setDate(tomorrow.getDate() + 1);
+    const nowIso = now.toISOString();
     Promise.all([
       supabase.from('profiles').select('id', { count: 'exact', head: true }),
       supabase.from('venues').select('id', { count: 'exact', head: true }),
       supabase.from('sessions').select('id', { count: 'exact', head: true }),
       supabase.from('attendance').select('id', { count: 'exact', head: true }).gte('created_at', todayStart.toISOString()).lt('created_at', tomorrow.toISOString()),
-      supabase.from('sessions').select('id,title,starts_at,ends_at,venues(name)').eq('is_active', true).gte('ends_at', now.toISOString()).order('starts_at').limit(5),
-    ]).then(([users, venues, sessions, attendance, upcoming]) => {
-      const failure = [users, venues, sessions, attendance, upcoming].find((result) => result.error);
+      supabase.from('sessions').select('id,title,starts_at,ends_at,venues(name)').eq('is_active', true).gte('ends_at', nowIso).order('starts_at').limit(5),
+      supabase.from('sessions').select('id', { count: 'exact', head: true }).eq('is_active', true).lte('starts_at', nowIso).gte('ends_at', nowIso),
+    ]).then(([users, venues, sessions, attendance, upcoming, openSessions]) => {
+      const failure = [users, venues, sessions, attendance, upcoming, openSessions].find((result) => result.error);
       if (failure) {
         setError(failure.error.message);
         return;
@@ -49,6 +71,7 @@ export function AdminOverview() {
         venues: venues.count || 0,
         sessions: sessions.count || 0,
         attendanceToday: attendance.count || 0,
+        openSessions: openSessions.count || 0,
       });
       setUpcomingSessions(upcoming.data || []);
     }).catch((loadError) => {
@@ -60,34 +83,58 @@ export function AdminOverview() {
     <div className="admin-overview">
       {error && <p className="alert error">{error}</p>}
       <div className="card-grid summary-grid">
-        <article className="card metric-card"><span>Registered users</span><strong>{summary.users}</strong></article>
-        <article className="card metric-card"><span>Venues</span><strong>{summary.venues}</strong></article>
-        <article className="card metric-card"><span>Sessions</span><strong>{summary.sessions}</strong></article>
-        <article className="card metric-card"><span>Attendance today</span><strong>{summary.attendanceToday}</strong></article>
+        <MetricCard icon="users" label="Registered students" value={summary.users} detail="Student accounts" />
+        <MetricCard icon="venues" label="Campus venues" value={summary.venues} detail="Configured locations" />
+        <MetricCard icon="sessions" label="Total sessions" value={summary.sessions} detail="Scheduled in the system" />
+        <MetricCard icon="attendance" label="Attendance today" value={summary.attendanceToday} detail="Records marked today" />
+        <MetricCard icon="live" label="Open now" value={summary.openSessions} detail="Active attendance sessions" />
       </div>
       <div className="admin-overview-grid">
-        <section className="panel">
-          <div className="section-heading"><div><p className="eyebrow">Schedule</p><h2>Upcoming sessions</h2></div><Link to="/admin/sessions">Manage sessions</Link></div>
+        <section className="panel admin-schedule-panel">
+          <div className="section-heading"><div><p className="eyebrow">Campus schedule</p><h2>Upcoming sessions</h2><p className="muted">The next attendance windows across your venues.</p></div><Link to="/admin/sessions">Manage schedule <span aria-hidden="true">→</span></Link></div>
           {upcomingSessions.length === 0
-            ? <p className="muted">No upcoming active sessions.</p>
-            : upcomingSessions.map((session) => (
+            ? <div className="admin-empty"><span className="admin-empty-mark">—</span><strong>Nothing scheduled yet</strong><p>Create a session to begin taking attendance.</p><Link className="secondary" to="/admin/sessions">Schedule a session</Link></div>
+            : upcomingSessions.map((session) => {
+              const startsAt = new Date(session.starts_at);
+              const endsAt = new Date(session.ends_at);
+              const isLive = startsAt.getTime() <= currentTime && endsAt.getTime() >= currentTime;
+              return (
               <article className="overview-session" key={session.id}>
-                <span className="status-dot live" />
-                <div><strong>{session.title}</strong><p className="muted">{session.venues?.name || 'Venue unavailable'}</p></div>
-                <time dateTime={session.starts_at}>{new Date(session.starts_at).toLocaleString()}</time>
+                <span className={`status-dot ${isLive ? 'live' : ''}`} />
+                <div className="overview-session-info"><strong>{session.title}</strong><p>{session.venues?.name || 'Venue unavailable'}</p><span className={`session-state ${isLive ? 'is-live' : ''}`}>{isLive ? 'Live now' : 'Upcoming'}</span></div>
+                <time dateTime={session.starts_at}><span>{startsAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}</span><strong>{startsAt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</strong></time>
               </article>
-            ))}
+            );})}
         </section>
         <section className="panel admin-quick-actions">
-          <p className="eyebrow">Quick actions</p>
-          <h2>Manage attendance</h2>
-          <Link className="secondary" to="/admin/venues">Create a venue</Link>
-          <Link className="secondary" to="/admin/sessions">Schedule a session</Link>
-          <Link className="secondary" to="/admin/attendance">View attendance reports</Link>
+          <div><p className="eyebrow">Operations</p><h2>Quick actions</h2><p className="muted">Common tasks for your attendance program.</p></div>
+          <Link to="/admin/venues"><span className="action-number">01</span><span><strong>Create a venue</strong><small>Set a campus location and radius</small></span><b aria-hidden="true">→</b></Link>
+          <Link to="/admin/sessions"><span className="action-number">02</span><span><strong>Schedule a session</strong><small>Choose a venue and attendance window</small></span><b aria-hidden="true">→</b></Link>
+          <Link to="/admin/attendance"><span className="action-number">03</span><span><strong>View attendance reports</strong><small>Review and export student records</small></span><b aria-hidden="true">→</b></Link>
         </section>
       </div>
     </div>
   );
+}
+
+function MetricCard({ icon, label, value, detail }) {
+  return (
+    <article className={`card metric-card kpi-card kpi-${icon}`}>
+      <div className="kpi-topline"><span className="kpi-icon"><KpiIcon name={icon} /></span><span className="kpi-detail">{detail}</span></div>
+      <div><span className="kpi-label">{label}</span><strong>{value.toLocaleString()}</strong></div>
+    </article>
+  );
+}
+
+function KpiIcon({ name }) {
+  const icons = {
+    users: <><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
+    venues: <><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></>,
+    sessions: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
+    attendance: <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>,
+    live: <><path d="M3 12h4l3-8 4 16 3-8h4" /></>,
+  };
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>;
 }
 
 export function VenuesPage() {
@@ -96,12 +143,20 @@ export function VenuesPage() {
   const [message, setMessage] = useState('');
   const [locationAccuracy, setLocationAccuracy] = useState(null);
   const [locating, setLocating] = useState(false);
+  const [mapReady, setMapReady] = useState(false);
+  const autoLocated = useRef(false);
   const { user } = useAuth();
   async function load() {
     const { data } = await supabase.from('venues').select('*').order('created_at', { ascending: false });
     setVenues(data || []);
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    if (!autoLocated.current) {
+      autoLocated.current = true;
+      locate();
+    }
+  }, []);
   async function save(event) {
     event.preventDefault();
     if (form.lat == null || form.lng == null) return setMessage('Click the map to choose a venue location.');
@@ -125,14 +180,16 @@ export function VenuesPage() {
       setMessage('This browser does not support location access.');
       return;
     }
+    setMapReady(false);
     setLocating(true);
     setMessage('');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setForm((current) => ({ ...current, lat: pos.coords.latitude, lng: pos.coords.longitude }));
         setLocationAccuracy(pos.coords.accuracy);
-        setMessage(`Current location shown on the map. GPS accuracy: about ${Math.round(pos.coords.accuracy)} m.`);
+        setMessage(`Your current GPS location is on the map (about ${Math.round(pos.coords.accuracy)} m accuracy).`);
         setLocating(false);
+        setMapReady(true);
       },
       (error) => {
         const errorMessage = error.code === 1
@@ -143,17 +200,21 @@ export function VenuesPage() {
         setMessage(errorMessage);
         setLocating(false);
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 }
     );
   }
   return (
     <div className="admin-grid">
-      <form className="panel form-stack" onSubmit={save}>
-        <h2>New venue</h2>
+      <header className="admin-section-intro full-width">
+        <div><p className="eyebrow">Campus locations</p><h2>Venue management</h2><p className="muted">Define the approved campus locations and attendance boundary for each venue.</p></div>
+        <span className="admin-section-count">{venues.length.toLocaleString()} {venues.length === 1 ? 'venue' : 'venues'}</span>
+      </header>
+      <form className="panel form-stack admin-form-panel" onSubmit={save}>
+        <div className="admin-panel-heading"><span className="admin-panel-index">01</span><div><h2>New venue</h2><p>Configure a name, map position, and geofence radius.</p></div></div>
         <label>Name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
         <label>Radius: {form.radius_m} m<input type="range" min="20" max="1000" step="10" value={form.radius_m} onChange={(e) => setForm({ ...form, radius_m: e.target.value })} /></label>
         <button type="button" className="secondary" onClick={locate} disabled={locating}>
-          {locating ? 'Getting current location...' : 'Use my current location'}
+          {locating ? 'Getting current GPS location...' : 'Use my current GPS location'}
         </button>
         {form.lat != null && form.lng != null && <p className="muted">{form.lat.toFixed(6)}, {form.lng.toFixed(6)}</p>}
         {message && (
@@ -163,8 +224,8 @@ export function VenuesPage() {
         )}
         <button className="primary" type="submit">Create venue</button>
       </form>
-      <div className="panel map-panel"><Suspense fallback={<div className="map-loading">Loading map...</div>}><MapPicker lat={form.lat} lng={form.lng} radius={Number(form.radius_m)} accuracy={locationAccuracy} onPick={(lat, lng) => { setForm((current) => ({ ...current, lat, lng })); setLocationAccuracy(null); setMessage(''); }} /></Suspense></div>
-      <div className="panel full-width"><h2>Venues</h2>{venues.map((venue) => <div className="list-row" key={venue.id}><div><strong>{venue.name}</strong><p className="muted">{venue.radius_m} m radius</p></div><button className="danger" onClick={() => remove(venue.id)}>Delete</button></div>)}</div>
+      <div className="panel map-panel admin-map-panel"><div className="admin-panel-heading"><span className="admin-panel-index">02</span><div><h2>Location preview</h2><p>{mapReady ? 'Search for a place or click the map to set the venue pin.' : 'The map will center on your device after location access is available.'}</p></div></div>{mapReady ? <Suspense fallback={<div className="map-loading">Loading map...</div>}><MapPicker lat={form.lat} lng={form.lng} radius={Number(form.radius_m)} accuracy={locationAccuracy} searchable onPick={(lat, lng) => { setForm((current) => ({ ...current, lat, lng })); setLocationAccuracy(null); setMessage(''); }} /></Suspense> : <div className="map-loading gps-map-loading"><p>{locating ? 'Requesting your device location to center the map…' : 'Your location is needed to choose a venue on the map. Check browser permissions, then retry.'}</p>{!locating && <button className="secondary" type="button" onClick={locate}>Retry current location</button>}</div>}</div>
+      <div className="panel full-width admin-list-panel"><div className="admin-list-heading"><div><p className="eyebrow">Configured locations</p><h2>Venues</h2></div><span>{venues.length} total</span></div>{venues.length === 0 ? <div className="admin-empty compact"><strong>No venues yet</strong><p>Create a venue to make attendance sessions available.</p></div> : venues.map((venue) => <div className="list-row admin-entity-row" key={venue.id}><span className="entity-mark"><KpiIcon name="venues" /></span><div className="entity-copy"><strong>{venue.name}</strong><p>Attendance boundary · {venue.radius_m} m radius</p></div><span className="entity-state">Configured</span><button className="danger" onClick={() => remove(venue.id)}>Delete</button></div>)}</div>
     </div>
   );
 }
@@ -210,8 +271,12 @@ export function SessionsPage() {
   }
   return (
     <div className="admin-grid">
-      <form className="panel form-stack" onSubmit={save}>
-        <h2>New session</h2>
+      <header className="admin-section-intro full-width">
+        <div><p className="eyebrow">Attendance operations</p><h2>Session management</h2><p className="muted">Schedule attendance windows at configured venues and control whether they are active.</p></div>
+        <span className="admin-section-count">{sessions.length.toLocaleString()} {sessions.length === 1 ? 'session' : 'sessions'}</span>
+      </header>
+      <form className="panel form-stack admin-form-panel" onSubmit={save}>
+        <div className="admin-panel-heading"><span className="admin-panel-index">01</span><div><h2>Schedule a session</h2><p>Set a venue, start and end time, and late threshold.</p></div></div>
         <label>Title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required /></label>
         <label>Venue<select value={form.venue_id} onChange={(e) => setForm({ ...form, venue_id: e.target.value })} required><option value="">Select venue</option>{venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}</select></label>
         <label>Starts at<input type="datetime-local" value={form.starts_at} onChange={(e) => setForm({ ...form, starts_at: e.target.value })} required /></label>
@@ -221,7 +286,7 @@ export function SessionsPage() {
         {message && <p className="alert">{message}</p>}
         <button className="primary" type="submit">Create session</button>
       </form>
-      <div className="panel full-width"><h2>Sessions</h2>{sessions.map((session) => <div className="list-row" key={session.id}><div><strong>{session.title}</strong><p className="muted">{session.venues?.name} - {new Date(session.starts_at).toLocaleString()} to {new Date(session.ends_at).toLocaleString()}</p></div><div className="row-actions"><button className="secondary" onClick={() => toggle(session)}>{session.is_active ? 'Deactivate' : 'Activate'}</button><button className="danger" onClick={() => remove(session.id)}>Delete</button></div></div>)}</div>
+      <div className="panel full-width admin-list-panel"><div className="admin-list-heading"><div><p className="eyebrow">All attendance windows</p><h2>Sessions</h2></div><span>{sessions.length} total</span></div>{sessions.length === 0 ? <div className="admin-empty compact"><strong>No sessions scheduled</strong><p>Create a session to open an attendance window.</p></div> : sessions.map((session) => <div className="list-row admin-entity-row" key={session.id}><span className={`entity-mark ${session.is_active ? 'active' : ''}`}><KpiIcon name="sessions" /></span><div className="entity-copy"><strong>{session.title}</strong><p>{session.venues?.name || 'Venue unavailable'} · {new Date(session.starts_at).toLocaleString()} – {new Date(session.ends_at).toLocaleString()}</p></div><span className={`entity-state ${session.is_active ? 'active' : ''}`}>{session.is_active ? 'Active' : 'Paused'}</span><div className="row-actions"><button className="secondary" onClick={() => toggle(session)}>{session.is_active ? 'Deactivate' : 'Activate'}</button><button className="danger" onClick={() => remove(session.id)}>Delete</button></div></div>)}</div>
     </div>
   );
 }
