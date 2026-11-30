@@ -218,6 +218,7 @@ input, select { width: 100%; border: 1px solid #d6dee8; border-radius: 9px; padd
 .admin-map-panel { display: grid; align-content: start; gap: 12px; }
 .admin-map-panel .admin-panel-heading { margin: 3px 2px 0; }
 .admin-list-panel { min-width: 0; }
+.session-list-panel { align-self: start; }
 .admin-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .admin-list-heading h2 { margin: 3px 0 0; color: #152b54; font-size: 18px; }
 .admin-list-heading > span { color: #748197; font-size: 11px; font-weight: 750; }
@@ -315,6 +316,8 @@ th { color: #64748b; font-size: 12px; text-transform: uppercase; }
   .admin-entity-row .entity-copy { flex-basis: calc(100% - 55px); }
   .admin-entity-row .entity-state { margin-left: 50px; }
   .admin-entity-row .row-actions { margin-left: auto; }
+  .session-list-panel .admin-entity-row { flex-wrap: wrap; }
+  .session-list-panel .row-actions { width: 100%; justify-content: flex-end; }
   .report-shell { padding: 15px; gap: 14px; }
   .report-summary { align-items: flex-start; flex-direction: column; }
   .report-filter-grid { grid-template-columns: 1fr; padding: 12px; }
